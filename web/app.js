@@ -80,12 +80,25 @@
     if (q.has('error')) return Promise.reject({ message: 'Google sign-in was not completed. Try again.' });
     var claims = {}; try { claims = JSON.parse(atob(q.get('id_token').split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); } catch (e) { /* refused below */ }
     if (!nonce || q.get('state') !== nonce || claims.nonce !== nonce) return Promise.reject({ message: 'That sign-in link is no longer valid. Sign in again.' });
-    return call({ action: 'login', idToken: q.get('id_token') }).then(function (r) { store.set('session', r.token); });
+    return call({ action: 'login', idToken: q.get('id_token') }).then(function (r) { store.set('session', r.token); return r; });
   }
   function signOut(message) {
-    store.del('session'); S.data = null; S.rep = null; photos = {}; H = null; closeDialog(); stopAlarm(); signInScreen(message);
+    store.del('session'); S.waiting = false; S.data = null; S.rep = null; photos = {}; H = null; closeDialog(); stopAlarm(); signInScreen(message);
+  }
+  /* people who are signed in with Google but not on the team */
+  function askStatus(e) {
+    S.data = null; S.rep = null; H = null; photos = {}; closeDialog(); stopAlarm();
+    return call({ action: 'status', token: store.get('session') }).then(function (r) { return r.state === 'member' ? begin() : requestScreen(r); }).catch(function (x) { signOut(x.code === 'NO_ACCESS' ? x.message : e.message); });
+  }
+  function requestScreen(r, name) {
+    S.waiting = r.state === 'pending'; document.title = '5S Connect';
+    var body = r.state === 'none' ? '<h1>Ask for access</h1><p>' + esc(r.email) + ' is not on the team yet. Your administrator will see this request.</p><form class="panel ask" data-form="request-access">' + field('Your name', input('name', name || '', 'required maxlength="80" autocomplete="name"')) + field('Department', input('department', '', 'required maxlength="60"')) + field('Workstation, if you know it', input('station', '', 'maxlength="60"')) + field('Note to the administrator', area('note', '', 'maxlength="300"')) + '<button class="btn" type="submit">Send request</button></form>'
+      : r.state === 'pending' ? '<h1>Request sent</h1><p>Your administrator needs to approve ' + esc(r.email) + '. Sent ' + when(r.requestedAt) + '.</p><button class="btn tape-btn" type="button" data-act="check-access">Check again</button>'
+      : '<h1>' + (r.state === 'declined' ? 'Request declined' : 'No access yet') + '</h1><p>' + (r.state === 'declined' ? 'The request from ' + esc(r.email) + ' was not approved. Speak to your administrator if this is a mistake.' : 'Ask your administrator to add ' + esc(r.email) + '.') + '</p>';
+    $('#app').innerHTML = '<div class="gate"><div class="gate-in">' + logo() + body + '<p><button class="link-btn" type="button" data-act="sign-out">Use a different Google account</button></p></div></div>';
   }
   function problem(e) {
+    if (e && e.code === 'NO_ACCESS' && !demo) return askStatus(e);
     if (e && (e.code === 'SIGNED_OUT' || e.code === 'NO_ACCESS') && !demo) return signOut(e.message);
     if (!e || !e.message || e instanceof TypeError) { console.error(e); e = { message: 'Something went wrong on this screen. Reload and try again.' }; }
     toast(e.message, true);
@@ -129,11 +142,12 @@
     return n;
   }
   function queueCount() { return lead() ? S.data.pendingHandovers.length + S.data.pendingLeaves.length : 0; }
+  function asks() { return S.data.requests || []; }
   function initials(n) { return n.split(/\s+/).map(function (x) { return x[0]; }).slice(0, 2).join('').toUpperCase(); }
   function logo() { return '<span class="logo"><svg viewBox="0 0 40 40" aria-hidden="true"><path class="tape" d="M3 12V3h9M28 3h9v9M37 28v9h-9M12 37H3v-9"/><path class="tick" d="M11 21l6 6 12-14"/></svg>5S Connect</span>'; }
   function frame(view) {
     var items = nav(), q = queueCount(), link = function (n, short) {
-      return '<a href="#' + n[0] + '"' + (S.route === n[0] ? ' aria-current="page"' : '') + '>' + icon(n[0]) + '<span>' + (short && n[0] === 'handover' ? 'Handover' : short && n[0] === 'work' ? 'Work' : short && n[0] === 'plan' ? 'Plan' : n[1]) + '</span>' + (n[0] === 'review' && q ? '<b class="count">' + q + '</b>' : '') + '</a>';
+      return '<a href="#' + n[0] + '"' + (S.route === n[0] ? ' aria-current="page"' : '') + '>' + icon(n[0]) + '<span>' + (short && n[0] === 'handover' ? 'Handover' : short && n[0] === 'work' ? 'Work' : short && n[0] === 'plan' ? 'Plan' : n[1]) + '</span>' + (n[0] === 'review' && q ? '<b class="count">' + q + '</b>' : n[0] === 'team' && asks().length ? '<b class="count">' + asks().length + '</b>' : '') + '</a>';
     };
     var more = items.slice(4), tabs = items.length > 5 ? items.slice(0, 4).map(function (n) { return link(n, true); }).join('') + '<button type="button" data-act="more"' + (more.some(function (n) { return n[0] === S.route; }) ? ' aria-current="page"' : '') + '>' + icon('more') + '<span>More</span></button>' : items.map(function (n) { return link(n, true); }).join('');
     return (demo ? '<div class="demo-bar"><span>Demo with sample people. Nothing is saved.</span><label>View as <select id="demo-role" data-change="demo-role">' + opts([['operator', 'Operator'], ['supervisor', 'Supervisor'], ['admin', 'Administrator']], S.demoRole) + '</select></label></div>' : '') +
@@ -151,7 +165,7 @@
   function go() { var r = location.hash.slice(1); S.route = VIEWS[r] ? r : 'today'; if (S.route !== 'handover') fixId = null; closeDialog(); render(); scrollTo(0, 0); }
   function signInScreen(message) {
     $('#app').innerHTML = '<div class="gate"><div class="gate-in">' + logo() + '<h1>Finish the shift with everything in its place</h1><p>Record your 5S checks, handover photos, work progress and leave in one place.</p>' + (message ? '<p class="gate-msg" role="alert">' + icon('warn') + '<span>' + esc(message) + '</span></p>' : '') +
-      '<button type="button" class="google" data-act="google"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.500c3.500 0 6.700 1.200 9.200 3.600l6.900-6.900C35.900 2.400 30.500 0 24 0 14.600 0 6.500 5.400 2.600 13.200l8 6.200C12.400 13.700 17.700 9.500 24 9.500z"/><path fill="#4285F4" d="M47 24.600c0-1.600-.2-3.100-.4-4.600H24v9h12.900c-.6 3-2.200 5.500-4.800 7.200l7.700 6C44.400 38 47 32 47 24.600z"/><path fill="#FBBC05" d="M10.500 28.600a14.500 14.500 0 0 1 0-9.200l-8-6.200a24 24 0 0 0 0 21.600z"/><path fill="#34A853" d="M24 48c6.500 0 11.900-2.100 15.900-5.800l-7.700-6c-2.200 1.500-4.900 2.300-8.200 2.300-6.300 0-11.600-4.200-13.500-9.900l-8 6.200C6.500 42.600 14.600 48 24 48z"/></svg>Sign in with Google</button><small>Use the address your administrator added. 5S Connect sees only your name, email address and profile picture.</small></div></div>';
+      '<button type="button" class="google" data-act="google"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.500c3.500 0 6.700 1.200 9.200 3.600l6.900-6.900C35.900 2.400 30.500 0 24 0 14.600 0 6.500 5.400 2.600 13.200l8 6.200C12.400 13.700 17.700 9.500 24 9.500z"/><path fill="#4285F4" d="M47 24.600c0-1.600-.2-3.100-.4-4.600H24v9h12.900c-.6 3-2.200 5.500-4.800 7.200l7.700 6C44.400 38 47 32 47 24.600z"/><path fill="#FBBC05" d="M10.500 28.600a14.500 14.500 0 0 1 0-9.200l-8-6.200a24 24 0 0 0 0 21.600z"/><path fill="#34A853" d="M24 48c6.500 0 11.900-2.100 15.900-5.800l-7.700-6c-2.200 1.500-4.900 2.300-8.200 2.300-6.300 0-11.600-4.200-13.500-9.900l-8 6.200C6.500 42.600 14.600 48 24 48z"/></svg>Sign in with Google</button><small>New here? Sign in first, then ask your administrator for access. 5S Connect sees only your name, email address and profile picture.</small></div></div>';
   }
 
   /* ---------- today ---------- */
@@ -176,7 +190,7 @@
     out += d.cover.map(function (c) { var ok = d.myHandovers.some(function (x) { return x.date === d.today && x.station === c.station; }); return ok ? '' : '<section class="note">' + icon('team') + '<div><strong>You are covering ' + esc(c.station) + ' for ' + esc(c.name) + '</strong><p>Send a checksheet for this workstation as well.</p></div><button class="btn small" type="button" data-act="cover" data-id="' + esc(c.station) + '">Open checksheet</button></section>'; }).join('');
     var mine = '<section class="panel"><div class="panel-head"><h2>Your last 14 days</h2><a href="#history">History</a></div><div class="strip">' + d.myDays.map(function (x) { return '<div><small>' + DAY[F.weekday(x.date)][0] + '</small>' + cell(x) + '<small>' + Number(x.date.slice(8)) + '</small></div>'; }).join('') + '</div></section>' +
       '<section class="panel"><div class="panel-head"><h2>Work today</h2><a href="#work">' + (w ? 'Revise' : 'Add update') + '</a></div>' + (w ? '<p class="lead-line"><strong>' + esc(w.project || w.status) + '</strong> ' + esc(w.machine) + '</p>' + meter(w.progress) + '<p>' + esc(w.completed || w.planned) + '</p>' + (w.blockers ? '<p class="blocker">' + icon('warn') + esc(w.blockers) + '</p>' : '') : '<p class="quiet-text">No work update yet. Add what you planned, what is done and what is blocking you.</p>') + '</section>';
-    out += planToday();
+    out += requestNote() + planToday();
     return out + (lead() ? teamToday() : '') + '<div class="cols">' + mine + '</div>';
   }
   function meter(n) { return '<div class="meter"><i style="width:' + Number(n) + '%"></i><b>' + Number(n) + '%</b></div>'; }
@@ -264,6 +278,7 @@
   function planCard(p, act) {
     return '<li><button type="button" data-act="' + act + '" data-id="' + esc(p.id) + '"><span class="grow"><strong>' + esc(p.task) + '</strong><small>' + [p.project, p.machine].filter(Boolean).map(esc).join(', ') + (p.project || p.machine ? '. ' : '') + span(p.start, p.end) + (p.priority === 'High' ? '. <b class="late">High priority</b>' : '') + (late(p) ? '. <b class="late">Overdue</b>' : '') + '</small>' + (p.note ? '<small>' + esc(p.note) + '</small>' : '') + '</span>' + chip(p.status, p.status === 'started' ? 'In progress, ' + p.progress + '%' : '') + '</button></li>';
   }
+  function requestNote() { return asks().length ? '<section class="note">' + icon('team') + '<div><strong>' + plural(asks().length, 'person').replace('persons', 'people') + ' asked for access</strong><p>' + esc(asks().map(function (r) { return r.name; }).slice(0, 4).join(', ')) + '</p></div><a class="btn small" href="#team">Open team access</a></section>' : ''; }
   function planToday() {
     var d = S.data, mine = (d.myPlans || []).filter(function (p) { return active(p, d.today); });
     return mine.length ? '<section class="panel"><div class="panel-head"><h2>Your planned work</h2><a href="#plan">Work plan</a></div><ul class="people">' + mine.map(function (p) { return planCard(p, 'plan-update'); }).join('') + '</ul></section>' : '';
@@ -380,18 +395,19 @@
   var ROLE = { operator: 'Operator', supervisor: 'Supervisor', admin: 'Administrator' };
   function teamView() {
     var d = S.data, card = function (m, st, act) { return '<li><button type="button" data-act="' + act + '" data-id="' + esc(m.id) + '"><span class="avatar">' + esc(initials(m.name)) + '</span><span class="grow"><strong>' + esc(m.name) + '</strong><small>' + esc(m.email) + '</small><small>' + ROLE[m.role] + ', ' + esc(m.department) + ', ' + esc(m.station) + ', shift ' + esc(m.shift) + '</small></span>' + st + '</button></li>'; };
-    return head('Team access', 'Only people listed here can open the app.', '<button class="btn small" type="button" data-act="grant">Grant access</button>') + '<section class="panel"><h2>On the team</h2><ul class="people">' + d.members.map(function (m) { return card(m, m.active ? '<span class="chip good">' + icon('check') + 'Active</span>' : '<span class="chip mute">' + icon('cross') + 'Disabled</span>', 'edit-member'); }).join('') + '</ul></section><section class="panel"><h2>Invitations</h2>' + (d.invites.length ? '<ul class="people">' + d.invites.map(function (i) { return card(i, chip(i.status), 'edit-invite'); }).join('') + '</ul>' : empty('No open invitations', 'Grant access to add someone by email address.')) + '</section>';
+    return head('Team access', 'Only people listed here can open the app.', '<button class="btn small" type="button" data-act="grant">Grant access</button>') + (asks().length ? '<section class="panel"><h2>Access requests</h2><ul class="people">' + asks().map(function (r) { return '<li><button type="button" data-act="edit-request" data-id="' + esc(r.id) + '"><span class="avatar">' + esc(initials(r.name)) + '</span><span class="grow"><strong>' + esc(r.name) + '</strong><small>' + esc(r.email) + '</small><small>' + esc(r.department) + (r.station ? ', ' + esc(r.station) : '') + '. Sent ' + when(r.requestedAt) + '</small></span>' + chip('pending', 'Decide') + '</button></li>'; }).join('') + '</ul></section>' : '') + '<section class="panel"><h2>On the team</h2><ul class="people">' + d.members.map(function (m) { return card(m, m.active ? '<span class="chip good">' + icon('check') + 'Active</span>' : '<span class="chip mute">' + icon('cross') + 'Disabled</span>', 'edit-member'); }).join('') + '</ul></section><section class="panel"><h2>Invitations</h2>' + (d.invites.length ? '<ul class="people">' + d.invites.map(function (i) { return card(i, chip(i.status), 'edit-invite'); }).join('') + '</ul>' : empty('No open invitations', 'Grant access to add someone by email address.')) + '</section>';
   }
   function personForm(m, kind) {
     var s = S.data.settings, isNew = !m; m = m || { role: 'operator', department: '', station: '', shift: 'General', reminder: '16:55', deadline: '17:00' };
     var list = function (id, a) { return '<datalist id="' + id + '">' + a.map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist>'; };
-    dialog(isNew ? 'Grant access' : esc(m.name), '<form class="dlg-body" data-form="' + kind + '" data-id="' + esc(m.id || '') + '">' + (kind === 'invite' ? field('Google account email', input('email', m.email, 'type="email" required autocomplete="off"' + (isNew ? '' : ' readonly')), 'They must sign in with exactly this address.') : '<p class="quiet-text">' + esc(m.email) + '</p>') + field('Name', input('name', m.name, 'required maxlength="80" autocomplete="off"')) + '<div class="two">' + field('Role', select('role', F.ROLES.map(function (r) { return [r, ROLE[r]]; }), m.role)) + field('Shift', select('shift', F.SHIFTS, m.shift)) + field('Department', input('department', m.department, 'required maxlength="60" list="dl-dept"')) + field('Workstation', input('station', m.station, 'required maxlength="60" list="dl-st"')) + field('Reminder (IST)', input('reminder', m.reminder, 'type="time" required')) + field('Deadline (IST)', input('deadline', m.deadline, 'type="time" required')) + '</div>' + list('dl-dept', s.departments) + list('dl-st', s.stations) +
-      (kind === 'invite' ? '<label class="agree"><input type="checkbox" name="sendEmail" id="f-sendEmail" checked><span>Email them the link to the app</span></label>' : '<label class="agree"><input type="checkbox" name="active" id="f-active"' + (m.active ? ' checked' : '') + '><span>Access is on. Switching it off keeps all their records.</span></label>') + '<div class="btn-row"><button class="btn" type="submit">' + (kind === 'invite' ? 'Grant access' : 'Save changes') + '</button>' + (kind === 'invite' && m.status === 'invited' ? '<button class="btn danger" type="button" data-act="revoke" data-id="' + esc(m.id) + '">Revoke invitation</button>' : '') + '</div></form>');
+    var ask = kind === 'request-decide'; if (ask) m = Object.assign({ role: 'operator', shift: 'General', reminder: '16:55', deadline: '17:00' }, m);
+    dialog(isNew ? 'Grant access' : ask ? 'Request from ' + esc(m.name) : esc(m.name), '<form class="dlg-body" data-form="' + kind + '" data-id="' + esc(m.id || '') + '">' + (kind === 'invite' ? field('Google account email', input('email', m.email, 'type="email" required autocomplete="off"' + (isNew ? '' : ' readonly')), 'They must sign in with exactly this address.') : '<p class="quiet-text ask-line">' + (ask ? 'Google account: ' : '') + esc(m.email) + '</p>' + (ask && m.note ? '<p class="ask-line">' + esc(m.note) + '</p>' : '')) + field('Name', input('name', m.name, 'required maxlength="80" autocomplete="off"')) + '<div class="two">' + field('Role', select('role', F.ROLES.map(function (r) { return [r, ROLE[r]]; }), m.role)) + field('Shift', select('shift', F.SHIFTS, m.shift)) + field('Department', input('department', m.department, 'required maxlength="60" list="dl-dept"')) + field('Workstation', input('station', m.station, 'required maxlength="60" list="dl-st"')) + field('Reminder (IST)', input('reminder', m.reminder, 'type="time" required')) + field('Deadline (IST)', input('deadline', m.deadline, 'type="time" required')) + '</div>' + list('dl-dept', s.departments) + list('dl-st', s.stations) +
+      (kind === 'invite' || ask ? '<label class="agree"><input type="checkbox" name="sendEmail" id="f-sendEmail" checked><span>' + (ask ? 'Email them when approved' : 'Email them the link to the app') + '</span></label>' : '<label class="agree"><input type="checkbox" name="active" id="f-active"' + (m.active ? ' checked' : '') + '><span>Access is on. Switching it off keeps all their records.</span></label>') + '<div class="btn-row"><button class="btn" type="submit">' + (kind === 'invite' ? 'Grant access' : ask ? 'Approve access' : 'Save changes') + '</button>' + (ask ? '<button class="btn danger" type="button" data-act="decline-request" data-id="' + esc(m.id) + '">Decline</button>' : '') + (kind === 'invite' && m.status === 'invited' ? '<button class="btn danger" type="button" data-act="revoke" data-id="' + esc(m.id) + '">Revoke invitation</button>' : '') + '</div></form>');
   }
   function toggle(name, on, title, text) { return '<label class="switch"><span><strong>' + title + '</strong><small>' + text + '</small></span><input type="checkbox" role="switch" id="f-' + name + '" name="' + name + '"' + (on ? ' checked' : '') + '></label>'; }
   function setupView() {
     var s = S.data.settings;
-    return head('Plant setup') + '<form data-form="settings"><div class="cols"><section class="panel"><h2>Plant</h2>' + field('Company or plant name', input('company', s.company, 'required maxlength="80"')) + field('Working week', select('workdays', [['mon-sat', 'Monday to Saturday'], ['mon-fri', 'Monday to Friday'], ['all', 'All days']], s.workdays)) + field('Departments', area('departments', s.departments.join('\n')), 'One per line.') + field('Workstations', area('stations', s.stations.join('\n')), 'One per line. Offered when you assign people.') + field('Holidays', area('holidays', s.holidays.map(function (h) { return h.date + ' ' + h.name; }).join('\n'), 'placeholder="2027-01-26 Republic Day"'), 'One per line: date, then name. No checksheet is expected on these days.') + '</section><section class="panel"><h2>Rules and reminders</h2>' + toggle('independentReview', s.independentReview, 'Independent review', 'Administrators cannot approve their own records.') + toggle('emailReminders', s.emailReminders, 'Email reminders', 'Email people at their reminder time if their checksheet is missing.') + toggle('emailEscalation', s.emailEscalation, 'Tell supervisors about missed checksheets', 'Email supervisors and administrators after a deadline passes.') + '<p class="quiet-text">Emails go out within about 15 minutes. A free Gmail account can send to 100 recipients a day.</p><button class="btn" type="submit">Save setup</button></section></div></form>';
+    return head('Plant setup') + '<form data-form="settings"><div class="cols"><section class="panel"><h2>Plant</h2>' + field('Company or plant name', input('company', s.company, 'required maxlength="80"')) + field('Working week', select('workdays', [['mon-sat', 'Monday to Saturday'], ['mon-fri', 'Monday to Friday'], ['all', 'All days']], s.workdays)) + field('Departments', area('departments', s.departments.join('\n')), 'One per line.') + field('Workstations', area('stations', s.stations.join('\n')), 'One per line. Offered when you assign people.') + field('Holidays', area('holidays', s.holidays.map(function (h) { return h.date + ' ' + h.name; }).join('\n'), 'placeholder="2027-01-26 Republic Day"'), 'One per line: date, then name. No checksheet is expected on these days.') + '</section><section class="panel"><h2>Rules and reminders</h2>' + toggle('independentReview', s.independentReview, 'Independent review', 'Administrators cannot approve their own records.') + ('accessRequests' in s ? toggle('accessRequests', s.accessRequests, 'Access requests', 'People who are not on the team can sign in and ask. Administrators get an email and decide.') : '') + toggle('emailReminders', s.emailReminders, 'Email reminders', 'Email people at their reminder time if their checksheet is missing.') + toggle('emailEscalation', s.emailEscalation, 'Tell supervisors about missed checksheets', 'Email supervisors and administrators after a deadline passes.') + '<p class="quiet-text">Emails go out within about 15 minutes. A free Gmail account can send to 100 recipients a day.</p><button class="btn" type="submit">Save setup</button></section></div></form>';
   }
 
   /* ---------- reminders ---------- */
@@ -451,6 +467,9 @@
     'plan-all': function (id, b) { var c = $$('[data-who]'), on = c.some(function (x) { return !x.checked; }); c.forEach(function (x) { x.checked = on; }); b.textContent = on ? 'Clear everyone' : 'Select everyone'; },
     'plan-remove': function (id, b) { if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Remove this task?'; return; } send(b, 'plan-remove', { id: id }, function () { closeDialog(); toast('Task removed'); }); },
     grant: function () { personForm(null, 'invite'); }, 'edit-member': function (id) { personForm(findIn(S.data.members, id), 'member'); }, 'edit-invite': function (id) { personForm(findIn(S.data.invites, id), 'invite'); },
+    'edit-request': function (id) { personForm(findIn(S.data.requests, id), 'request-decide'); },
+    'decline-request': function (id, b) { if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Decline this request?'; return; } send(b, 'request-decide', { id: id, decision: 'declined' }, function () { closeDialog(); toast('Request declined'); }); },
+    'check-access': function (id, b) { checkAccess(b); },
     revoke: function (id, b) { send(b, 'invite-revoke', { id: id }, function () { closeDialog(); toast('Invitation revoked'); }); },
     'alarm-test': function () { closeDialog(); stopAlarm(); startAlarm(true); }, 'alarm-stop': function () { snoozeTo = Date.now() + 300000; stopAlarm(); }, 'alarm-go': function () { snoozeTo = Date.now() + 300000; stopAlarm(); location.hash = 'handover'; },
     ics: function () { download('5S-reminder.ics', ics(), 'text/calendar'); toast('Open the file to add it to your calendar'); }
@@ -473,6 +492,11 @@
     reject: function (v, b, form) { send(b, 'review', { id: form.dataset.id, decision: 'rejected', note: v.note }, function () { closeDialog(); toast('Checksheet sent back'); }); },
     'leave-review': function (v, b, form) { v.id = form.dataset.id; v.decision = b.value; send(b, 'leave-review', v, function () { closeDialog(); toast(v.decision === 'approved' ? 'Leave approved' : 'Leave rejected'); }); },
     invite: function (v, b) { v.appUrl = appUrl(); send(b, 'invite', v, function (r) { closeDialog(); toast(r.emailed ? 'Access granted and email sent' : 'Access granted. Share the app link with them.'); }); },
+    'request-access': function (v, b) {
+      if (S.busy) return; S.busy = true; b.setAttribute('aria-busy', 'true');
+      api('request-access', v).then(requestScreen).catch(function (e) { b.removeAttribute('aria-busy'); if (e.code === 'SIGNED_OUT') signOut(e.message); else toast(e.message, true); }).then(function () { S.busy = false; });
+    },
+    'request-decide': function (v, b, form) { v.id = form.dataset.id; v.decision = 'approved'; v.appUrl = appUrl(); send(b, 'request-decide', v, function (r) { closeDialog(); toast(r.emailed ? 'Access approved and email sent' : 'Access approved. Let them know they can open the app.'); }); },
     member: function (v, b, form) { v.id = form.dataset.id; send(b, 'member', v, function () { closeDialog(); toast('Changes saved'); }); },
     settings: function (v, b) { v.appUrl = appUrl(); v.departments = lines(v.departments); v.stations = lines(v.stations); v.holidays = lines(v.holidays).map(function (x) { return { date: x.slice(0, 10), name: x.slice(10).replace(/^[\s,:-]+/, '') }; }); send(b, 'settings', v, function () { toast('Setup saved'); }); }
   };
@@ -497,16 +521,22 @@
 
   /* ---------- start ---------- */
   setInterval(tick, 15000);
-  function autoRefresh() { if (S.data && !demo && !document.hidden && !S.busy && !$('#dialog').open && (S.route === 'today' || S.route === 'review' || S.route === 'plan')) refresh(true).catch(function (e) { if (e.code !== 'OFFLINE') problem(e); }); }
+  function checkAccess(b) {
+    if (S.busy || !S.waiting) return; S.busy = true; if (b) b.setAttribute('aria-busy', 'true');
+    api('status').then(function (r) { if (r.state === 'member') { S.waiting = false; return begin(); } requestScreen(r); if (b && r.state === 'pending') toast('Still waiting for approval'); }).catch(function (e) { if (b) b.removeAttribute('aria-busy'); if (e.code === 'SIGNED_OUT' || e.code === 'NO_ACCESS') signOut(e.message); else if (b) toast(e.message, true); }).then(function () { S.busy = false; });
+  }
+  setInterval(function () { if (!document.hidden) checkAccess(); }, 60000);
+  function autoRefresh() { if (S.data && !demo && !document.hidden && !S.busy && !$('#dialog').open && (S.route === 'today' || S.route === 'review' || S.route === 'plan' || S.route === 'team')) refresh(true).catch(function (e) { if (e.code !== 'OFFLINE') problem(e); }); }
   setInterval(autoRefresh, 180000); document.addEventListener('visibilitychange', autoRefresh);
   if (!framed && 'serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(function () { /* the app works without it */ });
   function begin() { var r = location.hash.slice(1); S.route = VIEWS[r] ? r : 'today'; return refresh(); }
   if (demo) { demoFor = Demo.start(); api = demoFor(S.demoRole); begin().catch(problem); }
   else {
     api = liveApi;
-    (returnFromGoogle() || Promise.resolve()).then(function () {
+    (returnFromGoogle() || Promise.resolve()).then(function (r) {
+      if (r && r.state && r.state !== 'member') return requestScreen(r, r.name);
       if (!store.get('session')) return signInScreen();
       return begin();
-    }).catch(function (e) { if (e.code === 'OFFLINE' || e.code === 'SERVER' || e.code === 'BUSY') $('#app').innerHTML = '<div class="gate"><div class="gate-in">' + logo() + '<h1>Cannot reach Google</h1><p>' + esc(e.message) + '</p><button class="btn tape-btn" type="button" id="retry">Try again</button></div></div>', $('#retry').onclick = function () { location.reload(); }; else signOut(e.message); });
+    }).catch(function (e) { if (e.code === 'OFFLINE' || e.code === 'SERVER' || e.code === 'BUSY') $('#app').innerHTML = '<div class="gate"><div class="gate-in">' + logo() + '<h1>Cannot reach Google</h1><p>' + esc(e.message) + '</p><button class="btn tape-btn" type="button" id="retry">Try again</button></div></div>', $('#retry').onclick = function () { location.reload(); }; else if (e.code === 'NO_ACCESS' && store.get('session')) askStatus(e); else signOut(e.message); });
   }
 })();

@@ -61,9 +61,14 @@ function doPost(e) {
     var req = JSON.parse(e.postData.contents), app = googleApp_();
     if (req.action === 'login') {
       var who = verifyGoogle_(String(req.idToken || ''));
-      app.login(who);
-      return json_({ ok: true, result: { token: sign_({ sub: who.sub, exp: Date.now() + SESSION_DAYS * 86400000 }) } });
+      // People outside the team get a short session too: it only lets them ask for access.
+      var st = app.status(who), days = st.state === 'member' ? SESSION_DAYS : 7;
+      st.token = sign_({ sub: who.sub, email: who.email, exp: Date.now() + days * 86400000 });
+      st.name = who.name;
+      return json_({ ok: true, result: st });
     }
+    if (req.action === 'status') return json_({ ok: true, result: app.status(readSession_(String(req.token || ''))) });
+    if (req.action === 'request-access') return json_({ ok: true, result: app.requestAccess(readSession_(String(req.token || '')), req.payload) });
     return json_({ ok: true, result: app.handle(readSession_(String(req.token || '')), String(req.action || ''), req.payload) });
   } catch (err) {
     if (err && err.isAppError) return json_({ ok: false, code: err.code, message: err.message });
@@ -93,7 +98,7 @@ function readSession_(token) {
   if (!expected || diff) throw signedOut_('Sign in to continue.');
   var s = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(parts[0])).getDataAsString());
   if (!(s.exp > Date.now())) throw signedOut_('Your session has ended. Sign in again.');
-  return { sub: s.sub };
+  return { sub: s.sub, email: s.email || '' };
 }
 
 function googleApp_() {

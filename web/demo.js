@@ -87,6 +87,8 @@ var Demo = (function () {
       app.handle(who(1), 'plan', { memberIds: x[0].map(function (i) { return ids[i]; }), start: FiveS.addDays(mon, x[1]), end: FiveS.addDays(mon, x[2]), task: x[3], project: JOBS[x[4]][0], machine: JOBS[x[4]][1], priority: x[5] });
       if (x[6]) app.handle(who(1), 'data').teamPlans.filter(function (p) { return p.task === x[3]; }).forEach(function (p) { app.handle(who(1), 'plan-status', { id: p.id, status: x[6], progress: x[7], note: x[8] || '' }); });
     });
+    clock = real - 5400000;
+    app.requestAccess({ sub: 'visitor', email: 'lakshmi.v@example.com' }, { name: 'Lakshmi V', department: 'Assembly', station: 'ASM-02', note: 'Joined the assembly team this week.' });
     clock = 0;
     return function (role) {
       var id = who(role === 'admin' ? 2 : role === 'supervisor' ? 1 : 0);

@@ -28,12 +28,14 @@ const API = 'https://script.google.com/macros/s/TEST/exec';
   const step = n => console.log('ok   ' + n);
   const JPEG = fs.readFileSync(WEB + '/icons/icon-512.png');
   const boss = await person('boss@example.com'); await boss.waitForSelector('.hero'); assert(!boss.url().includes('id_token')); step('owner signs in with Google; token leaves the address bar');
-  const stranger = await person('stranger@x.com'); await stranger.waitForSelector('text=has not been given access'); step('stranger is turned away');
+  const stranger = await person('stranger@x.com'); await stranger.waitForSelector('text=Ask for access'); await stranger.fill('#f-name', 'Visitor <i>V</i>'); await stranger.fill('#f-department', 'Assembly'); await stranger.click('text=Send request'); await stranger.waitForSelector('text=Request sent'); await stranger.reload(); await stranger.waitForSelector('text=Request sent'); step('newcomer signs in and asks for access');
   await boss.click('text=More'); await boss.click('.more-list >> text=Team access');
   for (const [mail, name, role] of [['op@x.com', '<img src=x onerror=alert(1)>', 'operator'], ['sup@x.com', 'Sup', 'supervisor']]) {
     await boss.click('text=Grant access'); await boss.fill('#f-email', mail); await boss.fill('#f-name', name); await boss.selectOption('#f-role', role); await boss.fill('#f-department', 'Assembly'); await boss.fill('#f-station', 'ASM-01'); await boss.uncheck('#f-sendEmail'); await boss.click('dialog [type=submit]'); await boss.waitForSelector(`text=${mail}`); await boss.waitForSelector('dialog[open]', { state: 'detached' });
   }
   step('administrator grants access; markup in names stays text');
+  await boss.reload(); await boss.click('text=Visitor <i>V</i>'); await boss.fill('#f-station', 'ASM-09'); await boss.click('text=Approve access'); await boss.toastIs('Access approved');
+  await stranger.click('text=Check again'); await stranger.waitForSelector('.hero >> text=ASM-09'); step('administrator approves and the newcomer gets in');
   const op = await person('op@x.com'); await op.click('text=Start 5S handover');
   await op.click('text=Submit checksheet'); await op.toastIs('Still needed');
   await op.fill('#f-machine', 'ETO-1'); for (const k of ['sort', 'set', 'shine', 'standardize', 'sustain']) await op.check('#c-' + k);

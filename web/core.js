@@ -8,6 +8,7 @@ var FiveS = (function () {
   var SCHEMA = {
     Members: { id: 's', sub: 's', email: 's', name: 's', picture: 's', role: 's', department: 's', station: 's', shift: 's', reminder: 's', deadline: 's', active: 'b', createdAt: 's', disabledAt: 's' },
     Invites: { id: 's', email: 's', name: 's', role: 's', department: 's', station: 's', shift: 's', reminder: 's', deadline: 's', status: 's', invitedBy: 's', createdAt: 's', claimedBy: 's', claimedAt: 's' },
+    Requests: { id: 's', sub: 's', email: 's', name: 's', department: 's', station: 's', note: 's', status: 's', requestedAt: 's', decidedBy: 's', decidedAt: 's' },
     Handovers: { id: 's', memberId: 's', memberName: 's', department: 's', date: 's', shift: 's', station: 's', machine: 's', checklist: 'j', posterKey: 's', stationKey: 's', abnormality: 's', remarks: 's', status: 's', submittedAt: 's', onTime: 'b', attempts: 'n', reviewerId: 's', reviewerName: 's', reviewNote: 's', reviewedAt: 's' },
     WorkUpdates: { id: 's', memberId: 's', memberName: 's', date: 's', status: 's', project: 's', machine: 's', planned: 's', completed: 's', progress: 'n', blockers: 's', next: 's', updatedAt: 's' },
     Leaves: { id: 's', memberId: 's', memberName: 's', type: 's', start: 's', end: 's', duration: 's', reason: 's', status: 's', backupId: 's', backupName: 's', requestedAt: 's', reviewerId: 's', reviewerName: 's', reviewNote: 's', reviewedAt: 's' },
@@ -35,9 +36,10 @@ var FiveS = (function () {
   var WORKDAYS = { 'mon-sat': [1, 2, 3, 4, 5, 6], 'mon-fri': [1, 2, 3, 4, 5], all: [0, 1, 2, 3, 4, 5, 6] };
   var DEFAULTS = {
     company: 'Machine Building Division', departments: ['Assembly', 'Machining', 'Electrical', 'Quality'], stations: [],
-    workdays: 'mon-sat', holidays: [], independentReview: true, emailReminders: false, emailEscalation: false, appUrl: ''
+    workdays: 'mon-sat', holidays: [], independentReview: true, accessRequests: true, emailReminders: false, emailEscalation: false, appUrl: ''
   };
   var IST = 330 * 60000;
+  var MAX_REQUESTS = 50; // open requests, so strangers cannot flood the list or the mailbox
   var RESUBMIT_DAYS = 7;
   var MAX_PHOTO = 4000000; // base64 characters, about 3 MB
 
@@ -221,10 +223,42 @@ var FiveS = (function () {
             shift: inv.shift, reminder: inv.reminder, deadline: inv.deadline, active: true, createdAt: stamp(), disabledAt: ''
           });
           inv.status = 'joined'; inv.claimedBy = m.id; inv.claimedAt = stamp(); save('Invites', inv);
+          closeRequest(identity.sub, inv.invitedBy);
           audit(m, 'member.joined', m.id, { email: mail });
         }
         return publicMember(requireMember(identity));
       });
+    }
+    function openRequest(sub) { return find('Requests', function (r) { return r.sub === sub && r.status === 'pending'; }); }
+    function closeRequest(sub, by) { var r = openRequest(sub); if (r) { r.status = 'approved'; r.decidedBy = by; r.decidedAt = stamp(); save('Requests', r); } }
+    // Where a signed-in Google account stands. Says nothing about the team to people outside it.
+    function status(identity) {
+      cache = {};
+      if (find('Members', function (r) { return r.sub === identity.sub; })) { requireMember(identity); return { state: 'member' }; }
+      if (!identity.email) fail('SIGNED_OUT', 'Sign in again to continue.');
+      var mail = email(identity.email);
+      if (find('Invites', function (r) { return r.email === mail && r.status === 'invited'; })) { login(identity); return { state: 'member' }; }
+      if (find('Members', function (r) { return r.email === mail; })) fail('NO_ACCESS', 'Another profile already uses this address. Ask your administrator to check it.');
+      var mine = table('Requests').filter(function (r) { return r.sub === identity.sub; }), last = mine[mine.length - 1];
+      var state = last && last.status !== 'approved' ? last.status : settings().accessRequests ? 'none' : 'closed';
+      return { state: state, email: mail, requestedAt: last ? last.requestedAt : '' };
+    }
+    function requestAccess(identity, p) {
+      p = p && typeof p === 'object' ? p : {};
+      var admins = [], s, r = locked(function () {
+        var now = status(identity).state;
+        if (now === 'member') fail('CONFLICT', 'You already have access. Reload the app.');
+        if (now === 'pending') fail('CONFLICT', 'Your request has already been sent.');
+        if (now === 'declined') fail('FORBIDDEN', 'Your request was declined. Speak to your administrator.');
+        if (now !== 'none') fail('FORBIDDEN', 'Access requests are switched off. Ask your administrator to add you.');
+        if (table('Requests').filter(function (x) { return x.status === 'pending'; }).length >= MAX_REQUESTS) fail('CONFLICT', 'Too many requests are waiting. Speak to your administrator.');
+        s = settings(); admins = table('Members').filter(function (m) { return m.role === 'admin' && m.active; }).map(function (m) { return m.email; });
+        return insert('Requests', { sub: identity.sub, email: email(identity.email), name: text(p.name, 'Your name', 80, true), department: text(p.department, 'Department', 60, true), station: text(p.station, 'Workstation', 60), note: text(p.note, 'The note', 300), status: 'pending', requestedAt: stamp(), decidedBy: '', decidedAt: '' });
+      });
+      admins.forEach(function (to) {
+        try { env.mail(to, 'Someone has asked for access to 5S Connect', 'Name: ' + r.name + '\nGoogle account: ' + r.email + '\nDepartment: ' + r.department + (r.station ? '\nWorkstation: ' + r.station : '') + (r.note ? '\nNote: ' + r.note : '') + '\n\nApprove or decline it in Team access.' + (s.appUrl ? '\n' + s.appUrl : '')); } catch (e) { /* the request still shows in the app */ }
+      });
+      return { state: 'pending', email: r.email, requestedAt: r.requestedAt };
     }
     function bootstrapAdmin(mail, name) {
       mail = email(mail);
@@ -279,6 +313,7 @@ var FiveS = (function () {
       }
       if (me.role === 'admin') {
         out.members = table('Members').map(publicMember).sort(function (a, b) { return a.name.localeCompare(b.name); });
+        out.requests = table('Requests').filter(function (r) { return r.status === 'pending'; }).map(function (r) { return { id: r.id, email: r.email, name: r.name, department: r.department, station: r.station, note: r.note, requestedAt: r.requestedAt }; });
         out.invites = table('Invites').filter(function (i) { return i.status !== 'joined'; }).sort(newest('createdAt'));
       }
       return out;
@@ -482,6 +517,22 @@ var FiveS = (function () {
         return true;
       } catch (e) { return false; }
     }
+    function decideRequest(me, p) {
+      requireAdmin(me);
+      var d = pick(p.decision, ['approved', 'declined'], 'decision'), r = byId('Requests', p.id);
+      if (!r || r.status !== 'pending') fail('CONFLICT', 'This request has already been decided.');
+      if (d === 'approved') {
+        var a = assignment(p);
+        if (find('Members', function (m) { return m.sub === r.sub || m.email === r.email; })) fail('CONFLICT', 'This person is already on the team.');
+        var m = { sub: r.sub, email: r.email, picture: '', active: true, createdAt: stamp(), disabledAt: '' };
+        Object.keys(a).forEach(function (k) { m[k] = a[k]; }); insert('Members', m);
+        var inv = find('Invites', function (i) { return i.email === r.email && i.status !== 'joined'; });
+        if (inv) { inv.status = 'joined'; inv.claimedBy = m.id; inv.claimedAt = stamp(); save('Invites', inv); }
+      }
+      r.status = d; r.decidedBy = me.name; r.decidedAt = stamp(); save('Requests', r);
+      audit(me, 'request.' + d, r.email, d === 'approved' ? { role: p.role, station: p.station } : null);
+      return { email: r.email, name: a ? a.name : r.name, station: a && a.station, shift: a && a.shift, deadline: a && a.deadline, approved: d === 'approved' };
+    }
     function revokeInvite(me, p) {
       requireAdmin(me);
       var inv = byId('Invites', p.id);
@@ -510,7 +561,7 @@ var FiveS = (function () {
       };
       var s = {
         company: text(p.company, 'Company or plant name', 80, true), departments: names(p.departments, 'Department'), stations: names(p.stations, 'Workstation'),
-        workdays: pick(p.workdays, Object.keys(WORKDAYS), 'working week'), independentReview: p.independentReview === true,
+        workdays: pick(p.workdays, Object.keys(WORKDAYS), 'working week'), independentReview: p.independentReview === true, accessRequests: p.accessRequests !== false,
         emailReminders: p.emailReminders === true, emailEscalation: p.emailEscalation === true, appUrl: safeUrl(p.appUrl),
         holidays: (Array.isArray(p.holidays) ? p.holidays : []).slice(0, 200).map(function (h) {
           if (!h || !isDate(h.date)) fail('INVALID', 'Every holiday needs a valid date (YYYY-MM-DD).');
@@ -558,10 +609,14 @@ var FiveS = (function () {
         var inv = locked(function () { return invite(requireMember(identity), payload); });
         return { invite: inv, emailed: mailInvite(payload, inv) };
       }
+      if (action === 'request-decide') {
+        var who = locked(function () { return decideRequest(requireMember(identity), payload); });
+        return { emailed: who.approved && mailInvite(payload, who) };
+      }
       if (!Object.prototype.hasOwnProperty.call(WRITES, action)) fail('INVALID', 'Unknown request.');
       return locked(function () { return WRITES[action](requireMember(identity), payload); });
     }
-    return { login: login, handle: handle, bootstrapAdmin: bootstrapAdmin, runReminders: runReminders };
+    return { login: login, status: status, requestAccess: requestAccess, handle: handle, bootstrapAdmin: bootstrapAdmin, runReminders: runReminders };
   }
 
   return {

@@ -65,7 +65,7 @@ const tests = {
   },
   'sign-in refuses strangers and tokens not made for this app'() {
     const w = team();
-    no(w.google('stranger@x.com'), 'NO_ACCESS'); no(w.google('op@x.com', { aud: 'other' }), 'SIGNED_OUT'); no(w.google('op@x.com', { email_verified: 'false' }), 'SIGNED_OUT');
+    { const s = w.google('stranger@x.com').result; assert.equal(s.state, 'none'); for (const a of ['data', 'report', 'photo', 'handover', 'work', 'leave', 'plan', 'invite', 'member', 'settings', 'request-decide']) no(w.raw({ action: a, token: s.token, payload: {} }), 'NO_ACCESS'); } no(w.google('op@x.com', { aud: 'other' }), 'SIGNED_OUT'); no(w.google('op@x.com', { email_verified: 'false' }), 'SIGNED_OUT');
     no(w.google('op@x.com', { exp: '1' }), 'SIGNED_OUT'); no(w.google('op@x.com', { sub: 'someone-else' }), 'NO_ACCESS'); no(w.raw({ action: 'login', idToken: 'junk' }), 'SIGNED_OUT');
   },
   'every request needs a genuine, unexpired session'() {
@@ -150,13 +150,32 @@ const tests = {
   },
   'revoked invitations stop working'() {
     const w = team(), r = ok(w.boss('invite', { ...person('new@x.com'), sendEmail: true, appUrl: 'https://app.example' })); assert(r.emailed); assert.equal(w.mails.length, 1);
-    ok(w.boss('invite-revoke', { id: r.invite.id })); no(w.google('new@x.com'), 'NO_ACCESS'); ok(w.boss('invite', person('new@x.com'))); w.signIn('NEW@x.com');
+    ok(w.boss('invite-revoke', { id: r.invite.id })); assert.equal(w.google('new@x.com').result.state, 'none'); ok(w.boss('invite', person('new@x.com'))); w.signIn('NEW@x.com');
   },
   'e-mail reminders go out once and only to people who still owe a checksheet'() {
     const w = team(); at('2026-12-28T16:56'); w.g.sendReminders(); assert.equal(w.mails.length, 0);
     ok(w.boss('settings', settings({ emailReminders: true, emailEscalation: true }))); ok(w.op('handover', sheet()));
     w.g.sendReminders(); w.g.sendReminders(); assert.equal(w.mails.length, 3); assert(!w.mails.some(m => m.to === 'op@x.com'));
     at('2026-12-28T17:10'); w.g.sendReminders(); w.g.sendReminders(); assert.equal(w.mails.length, 5); assert.match(w.mails[4].subject, /^3 5S/);
+  },
+  'access requests: ask, approve, decline'() {
+    const w = team(), as = mail => { const t = w.google(mail).result.token; return (action, payload) => w.raw({ action, token: t, payload }); }, ask = { name: '=Lakshmi', department: 'Assembly', station: '', note: 'hello', role: 'admin' };
+    const v = as('v@x.com'), n = w.mails.length; no(v('request-access', { name: '' }), 'INVALID'); no(w.raw({ action: 'request-access', payload: ask }), 'SIGNED_OUT');
+    assert.equal(ok(v('request-access', ask)).state, 'pending'); assert.equal(w.mails.length, n + 1); assert.equal(w.mails.at(-1).to, 'boss@example.com'); no(v('request-access', ask), 'CONFLICT'); no(v('data'), 'NO_ACCESS'); assert.equal(ok(v('status')).state, 'pending');
+    const r = ok(w.boss('data')).requests; assert.equal(r.length, 1); assert(!('sub' in r[0])); assert(!ok(w.sup('data')).requests);
+    const yes = { ...person('v@x.com'), id: r[0].id, decision: 'approved', sendEmail: true, appUrl: 'https://app.example/' }; no(w.sup('request-decide', yes), 'FORBIDDEN'); no(w.boss('request-decide', { ...yes, shift: 'Z' }), 'INVALID');
+    assert(ok(w.boss('request-decide', yes)).emailed); assert.equal(w.mails.at(-1).to, 'v@x.com'); no(w.boss('request-decide', yes), 'CONFLICT');
+    assert.equal(ok(v('status')).state, 'member'); assert.equal(ok(v('data')).me.role, 'operator'); assert.equal(ok(w.boss('data')).requests.length, 0); no(v('request-access', ask), 'CONFLICT');
+    const d = as('d@x.com'); ok(d('request-access', ask)); ok(w.boss('request-decide', { id: ok(w.boss('data')).requests[0].id, decision: 'declined' })); assert.equal(ok(d('status')).state, 'declined'); no(d('request-access', ask), 'FORBIDDEN'); no(d('data'), 'NO_ACCESS');
+    ok(w.boss('invite', person('d@x.com'))); assert.equal(ok(d('status')).state, 'member'); ok(d('data'));
+    const g = as('g@x.com'); ok(g('request-access', ask)); ok(w.boss('invite', person('g@x.com'))); assert.equal(ok(g('status')).state, 'member'); assert.equal(ok(w.boss('data')).requests.length, 0);
+    ok(w.boss('member', { ...person('v@x.com'), id: ok(v('data')).me.id, active: false })); no(v('status'), 'NO_ACCESS'); no(v('request-access', ask), 'NO_ACCESS');
+    ok(w.boss('settings', settings({ accessRequests: false }))); const c = as('c@x.com'); assert.equal(ok(c('status')).state, 'closed'); no(c('request-access', ask), 'FORBIDDEN');
+    ok(w.boss('settings', settings())); for (let i = 0; i < 50; i++) ok(as('q' + i + '@x.com')('request-access', ask)); no(as('last@x.com')('request-access', ask), 'CONFLICT');
+  },
+  'sessions made before this version still work'() {
+    const w = team(), body = Buffer.from(JSON.stringify({ sub: 'sub-op@x.com', exp: 9e15 })).toString('base64').replace(/\+/g, '-').replace(/\//g, '_'), t = body + '.' + w.g.mac_(body);
+    ok(w.raw({ action: 'data', token: t })); assert.equal(ok(w.raw({ action: 'status', token: t })).state, 'member');
   },
   'work plan: who may plan, update and see it'() {
     const w = team(), plan = o => ({ memberIds: [w.id.op, w.id.two], task: '=Align table', project: 'P1', machine: '', priority: 'High', start: '2026-12-28', end: '2026-12-30', ...o });
