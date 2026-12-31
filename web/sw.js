@@ -1,5 +1,5 @@
-var CACHE = '5s-3867128981';
-var SHELL = ['./', 'index.html', 'styles.css', 'config.js', 'core.js', 'scan.js', 'vendor/zxing.min.js', 'demo.js', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png'];
+var CACHE = '5s-3180840416';
+var SHELL = ['./', 'index.html', 'styles.css', 'config.js', 'core.js', 'art.js', 'scan.js', 'vendor/zxing.min.js', 'demo.js', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png'];
 self.addEventListener('install', function (e) { e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(SHELL); }).then(function () { return self.skipWaiting(); })); });
 self.addEventListener('activate', function (e) {
   e.waitUntil(caches.keys().then(function (k) { return Promise.all(k.filter(function (n) { return n !== CACHE; }).map(function (n) { return caches.delete(n); })); }).then(function () { return self.clients.claim(); }));

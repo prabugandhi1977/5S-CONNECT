@@ -3,7 +3,7 @@
   'use strict';
   var F = FiveS, $ = function (s, r) { return (r || document).querySelector(s); }, $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var cfg = window.APP_CONFIG || {}, demo = !(cfg.apiUrl && cfg.googleClientId), framed = window.self !== window.top;
-  var S = { data: null, route: 'today', busy: false, demoRole: 'operator', historyTab: 'handovers', rep: null, repOpt: { kind: 'week', anchor: null, workdays: '', dept: '', who: '', status: '', shown: 40 }, planWeek: null, planDept: '' };
+  var S = { data: null, route: 'today', busy: false, demoRole: 'operator', historyTab: 'handovers', rep: null, repOpt: { kind: 'week', anchor: null, workdays: '', dept: '', who: '', status: '', shown: 40 }, fp: { anchor: null, data: null, key: '' }, planWeek: null, planDept: '' };
   var api, demoFor, photos = {}, clockSkew = 0;
 
   /* ---------- small helpers ---------- */
@@ -14,7 +14,7 @@
     set: function (k, v) { mem[k] = v; try { localStorage.setItem('5s:' + k, JSON.stringify(v)); return true; } catch (e) { return false; } },
     del: function (k) { delete mem[k]; try { localStorage.removeItem('5s:' + k); } catch (e) { /* storage is off */ } }
   };
-  var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'], DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   function day(d, long) { var p = d.split('-'); return (long ? DAY[F.weekday(d)] + ' ' : '') + Number(p[2]) + ' ' + MON[p[1] - 1] + (long === 'year' ? ' ' + p[0] : ''); }
   function clock(t) { var h = Number(t.slice(0, 2)); return (h % 12 || 12) + ':' + t.slice(3) + (h < 12 ? ' am' : ' pm'); }
   function when(iso) { if (!iso) return ''; var ms = Date.parse(iso); return day(F.istDate(ms)) + ', ' + clock(F.istTime(ms)); }
@@ -30,7 +30,7 @@
   var P = {
     today: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', handover: 'M9 4h6v3H9zM7 5H5v15h14V5h-2M8.5 13l2.5 2.5 4.5-5', work: 'M4 8h16v11H4zM9 8V5h6v3M4 13h16', leave: 'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5', history: 'M12 7v5l3 2M4 12a8 8 0 1 0 2.5-5.8L4 8.5M4 4v4.5h4.5',
     review: 'M12 3l8 3v6c0 5-3.5 7.800-8 9-4.500-1.200-8-4-8-9V6zM8.500 12l2.500 2.500 4.500-5', plan: 'M4 5h16v15H4zM4 9h16M7 13h7M10 16.5h7', reports: 'M4 20h16M6 20v-7h3v7M11 20V5h3v15M16 20v-11h3v11', team: 'M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM2.500 20c0-4 3-6 6.500-6s6.500 2 6.500 6M16 4.500a3.500 3.500 0 0 1 0 6.500M18 14.500c2.200.8 3.500 2.600 3.500 5.500',
-    scan: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 8v8M11 8v8M13.5 8v8M16 8v8', labels: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM18 14h2M14 18v2', setup: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.500v5M9 14.500v5', more: 'M5 12h.01M12 12h.01M19 12h.01', camera: 'M4 8h4l1.500-3h5L16 8h4v11H4zM12 16.500a3.200 3.200 0 1 0 0-6.400 3.200 3.200 0 0 0 0 6.400z', bell: 'M6 16V11a6 6 0 0 1 12 0v5l1.500 2h-15zM10 21h4', check: 'M5 12.500l4.500 4.500L19 7', cross: 'M6 6l12 12M18 6L6 18', wait: 'M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', warn: 'M12 4l9 16H3zM12 10v4M12 17h.01', back: 'M15 5l-7 7 7 7', next: 'M9 5l7 7-7 7', out: 'M14 4h5v16h-5M4 12h10M10 8l4 4-4 4', dash: 'M6 12h12'
+    scan: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 8v8M11 8v8M13.5 8v8M16 8v8', footprint: 'M6 18C4 9 10 4 20 4c1 10-5 16-14 14M4 21c2-6 5-9 10-11', labels: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM18 14h2M14 18v2', setup: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.500v5M9 14.500v5', more: 'M5 12h.01M12 12h.01M19 12h.01', camera: 'M4 8h4l1.500-3h5L16 8h4v11H4zM12 16.500a3.200 3.200 0 1 0 0-6.400 3.200 3.200 0 0 0 0 6.400z', bell: 'M6 16V11a6 6 0 0 1 12 0v5l1.500 2h-15zM10 21h4', check: 'M5 12.500l4.500 4.500L19 7', cross: 'M6 6l12 12M18 6L6 18', wait: 'M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', warn: 'M12 4l9 16H3zM12 10v4M12 17h.01', back: 'M15 5l-7 7 7 7', next: 'M9 5l7 7-7 7', out: 'M14 4h5v16h-5M4 12h10M10 8l4 4-4 4', dash: 'M6 12h12'
   };
   function icon(n) { return '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="' + P[n] + '"/></svg>'; }
   var ST = {
@@ -86,7 +86,7 @@
     return call({ action: 'login', idToken: q.get('id_token') }).then(function (r) { store.set('session', r.token); return r; });
   }
   function signOut(message) {
-    store.del('session'); S.waiting = false; Scan.stop(); store.del('labels'); S.data = null; S.rep = null; photos = {}; H = null; closeDialog(); stopAlarm(); signInScreen(message);
+    store.del('session'); S.waiting = false; Scan.stop(); store.del('labels'); S.data = null; S.rep = null; S.fp = { anchor: null, data: null, key: '' }; photos = {}; H = null; closeDialog(); stopAlarm(); boardMode(false); signInScreen(message);
   }
   /* people who are signed in with Google but not on the team */
   function askStatus(e) {
@@ -108,7 +108,7 @@
   }
   function refresh(quiet) {
     return api('data').then(function (d) {
-      S.data = d; clockSkew = d.now - Date.now(); if (demo) clockSkew = 0;
+      S.data = d; if (!demo && 'logo' in d.settings) store.set('brand', { company: d.settings.company, logo: d.settings.logo }); clockSkew = d.now - Date.now(); if (demo) clockSkew = 0;
       if (!quiet || !$('#dialog').open) render(); tick();
     });
   }
@@ -117,7 +117,7 @@
     if (S.busy) return Promise.resolve();
     S.busy = true; var label = btn && btn.innerHTML;
     if (btn) { btn.setAttribute('aria-busy', 'true'); btn.innerHTML = '<i class="spin"></i>' + (working || 'Saving…'); }
-    return api(action, payload).then(function (r) { S.rep = null; if (done) done(r); return refresh(); }).catch(problem).then(function () {
+    return api(action, payload).then(function (r) { S.rep = null; S.fp.data = null; if (done) done(r); return refresh(); }).catch(problem).then(function () {
       S.busy = false; if (btn && btn.isConnected) { btn.removeAttribute('aria-busy'); btn.innerHTML = label; }
     });
   }
@@ -140,7 +140,8 @@
   /* ---------- frame ---------- */
   function nav() {
     var n = lead() ? [['today', 'Today'], ['handover', '5S handover'], ['review', 'Review'], ['reports', 'Reports'], ['work', 'Work update'], ['leave', 'Leave'], ['history', 'History']] : [['today', 'Today'], ['handover', '5S handover'], ['work', 'Work update'], ['leave', 'Leave'], ['history', 'History']];
-    if (S.data.myPlans) n.splice(lead() ? 4 : 2, 0, ['plan', 'Work plan']);
+    if (lead()) n.splice(4, 0, ['footprint', 'Footprint']);
+    if (S.data.myPlans) n.splice(lead() ? 5 : 2, 0, ['plan', 'Work plan']);
     if (lead()) n.push(['labels', 'QR labels']);
     if (isAdmin()) n.push(['team', 'Team access'], ['setup', 'Plant setup']);
     return n;
@@ -148,7 +149,8 @@
   function queueCount() { return lead() ? S.data.pendingHandovers.length + S.data.pendingLeaves.length : 0; }
   function asks() { return S.data.requests || []; }
   function initials(n) { return n.split(/\s+/).map(function (x) { return x[0]; }).slice(0, 2).join('').toUpperCase(); }
-  function logo() { return '<span class="logo"><svg viewBox="0 0 40 40" aria-hidden="true"><path class="tape" d="M3 12V3h9M28 3h9v9M37 28v9h-9M12 37H3v-9"/><path class="tick" d="M11 21l6 6 12-14"/></svg>5S Connect</span>'; }
+  function logo() { return '<span class="logo">' + Art.MARK + '5S Connect</span>'; }
+  function brandLine(b) { return b && b.logo ? '<div class="brand"><img src="' + esc(b.logo) + '" alt="' + esc(b.company) + '"></div>' : ''; }
   function frame(view) {
     var items = nav(), q = queueCount(), link = function (n, short) {
       return '<a href="#' + n[0] + '"' + (S.route === n[0] ? ' aria-current="page"' : '') + '>' + icon(n[0]) + '<span>' + (short && n[0] === 'handover' ? 'Handover' : short && n[0] === 'work' ? 'Work' : short && n[0] === 'plan' ? 'Plan' : n[1]) + '</span>' + (n[0] === 'review' && q ? '<b class="count">' + q + '</b>' : n[0] === 'team' && asks().length ? '<b class="count">' + asks().length + '</b>' : '') + '</a>';
@@ -157,19 +159,19 @@
     return (demo ? '<div class="demo-bar"><span>Demo with sample people. Nothing is saved.</span><label>View as <select id="demo-role" data-change="demo-role">' + opts([['operator', 'Operator'], ['supervisor', 'Supervisor'], ['admin', 'Administrator']], S.demoRole) + '</select></label></div>' : '') +
       '<div class="shell"><aside class="side">' + logo() + '<nav aria-label="Main">' + items.map(function (n) { return link(n); }).join('') + '</nav></aside><div class="main"><div class="top"><a class="top-logo" href="#today" aria-label="Today">' + logo() + '</a><span class="company">' + esc(S.data.settings.company) + '</span><button class="who" type="button" data-act="account"><span class="avatar">' + esc(initials(S.data.me.name)) + '</span><span class="who-name">' + esc(S.data.me.name) + '</span></button></div><main id="view" tabindex="-1">' + view + '</main></div><nav class="tabs" aria-label="Main">' + tabs + '</nav></div>';
   }
-  var VIEWS = { today: todayView, handover: handoverView, plan: planView, work: workView, leave: leaveView, history: historyView, review: reviewView, reports: reportsView, labels: labelsView, team: teamView, setup: setupView };
+  var VIEWS = { today: todayView, handover: handoverView, plan: planView, work: workView, leave: leaveView, history: historyView, review: reviewView, reports: reportsView, footprint: footprintView, labels: labelsView, team: teamView, setup: setupView };
   function render() {
     if (!S.data) return;
     var allowed = nav().map(function (n) { return n[0]; }); if (allowed.indexOf(S.route) < 0) S.route = 'today';
     var f = document.activeElement && document.activeElement.id, y = scrollY;
     $('#app').innerHTML = frame(VIEWS[S.route]()); document.title = (nav().filter(function (n) { return n[0] === S.route; })[0] || ['', ''])[1] + ' | 5S Connect';
     if (f && document.getElementById(f)) document.getElementById(f).focus({ preventScroll: true });
-    scrollTo(0, y); loadPhotos($('#app')); if (S.route === 'reports' && !S.rep) loadReport();
+    scrollTo(0, y); loadPhotos($('#app')); if (S.route === 'reports' && !S.rep) loadReport(); if (S.route === 'footprint' && !S.fp.data) loadFootprint();
   }
   function go() { var r = location.hash.slice(1); S.route = VIEWS[r] ? r : 'today'; if (S.route !== 'handover') fixId = null; closeDialog(); render(); scrollTo(0, 0); }
   function signInScreen(message) {
-    $('#app').innerHTML = '<div class="gate"><div class="gate-in">' + logo() + '<h1>Finish the shift with everything in its place</h1><p>Record your 5S checks, handover photos, work progress and leave in one place.</p>' + (message ? '<p class="gate-msg" role="alert">' + icon('warn') + '<span>' + esc(message) + '</span></p>' : '') +
-      '<button type="button" class="google" data-act="google"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.500c3.500 0 6.700 1.200 9.200 3.600l6.900-6.900C35.900 2.400 30.500 0 24 0 14.600 0 6.500 5.400 2.600 13.200l8 6.200C12.400 13.700 17.700 9.500 24 9.500z"/><path fill="#4285F4" d="M47 24.600c0-1.600-.2-3.100-.4-4.600H24v9h12.900c-.6 3-2.200 5.500-4.800 7.200l7.700 6C44.400 38 47 32 47 24.600z"/><path fill="#FBBC05" d="M10.500 28.600a14.500 14.500 0 0 1 0-9.200l-8-6.200a24 24 0 0 0 0 21.600z"/><path fill="#34A853" d="M24 48c6.500 0 11.900-2.100 15.900-5.800l-7.700-6c-2.200 1.500-4.900 2.300-8.200 2.300-6.300 0-11.600-4.200-13.500-9.900l-8 6.200C6.500 42.600 14.600 48 24 48z"/></svg>Sign in with Google</button><small>New here? Sign in first, then ask your administrator for access. 5S Connect sees only your name, email address and profile picture.</small></div></div>';
+    $('#app').innerHTML = '<div class="gate front"><div class="gate-in"><div class="gate-logos">' + logo() + brandLine(store.get('brand')) + '</div><h1>Finish the shift with everything in its place</h1><p>Record your 5S checks, handover photos, work progress and leave in one place.</p>' + (message ? '<p class="gate-msg" role="alert">' + icon('warn') + '<span>' + esc(message) + '</span></p>' : '') +
+      '<button type="button" class="google" data-act="google"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.500c3.500 0 6.700 1.200 9.200 3.600l6.900-6.900C35.900 2.400 30.500 0 24 0 14.600 0 6.500 5.400 2.600 13.200l8 6.200C12.400 13.700 17.700 9.500 24 9.500z"/><path fill="#4285F4" d="M47 24.600c0-1.600-.2-3.100-.4-4.600H24v9h12.900c-.6 3-2.200 5.500-4.800 7.200l7.700 6C44.400 38 47 32 47 24.600z"/><path fill="#FBBC05" d="M10.500 28.600a14.500 14.500 0 0 1 0-9.200l-8-6.200a24 24 0 0 0 0 21.600z"/><path fill="#34A853" d="M24 48c6.500 0 11.900-2.100 15.900-5.800l-7.700-6c-2.200 1.500-4.900 2.300-8.200 2.300-6.300 0-11.600-4.200-13.500-9.900l-8 6.200C6.500 42.600 14.600 48 24 48z"/></svg>Sign in with Google</button><small>New here? Sign in first, then ask your administrator for access. 5S Connect sees only your name, email address and profile picture.</small></div><div class="gate-art">' + Art.five(F.CHECKS.map(function (c) { return c.name; })) + '</div></div>';
   }
 
   /* ---------- today ---------- */
@@ -188,14 +190,28 @@
   }
   function todayView() {
     var d = S.data, h = headline(), w = d.myWork[0] && d.myWork[0].date === d.today ? d.myWork[0] : null, hr = Number(F.istTime(now()).slice(0, 2));
-    var out = '<section class="hero"><div class="hero-text"><p>Good ' + (hr < 12 ? 'morning' : hr < 17 ? 'afternoon' : 'evening') + ', ' + esc(d.me.name.split(' ')[0]) + '. ' + day(d.today, true) + '</p><h1>' + h[0] + '</h1><p>' + h[1] + '</p>' + h[2] + '</div>' +
-      '<div class="plate taped"><span>Your workstation</span><strong>' + esc(d.me.station) + '</strong><dl><div><dt>Shift</dt><dd>' + esc(d.me.shift) + '</dd></div><div><dt>Reminder</dt><dd>' + clock(d.me.reminder) + '</dd></div><div><dt>Deadline</dt><dd>' + clock(d.me.deadline) + '</dd></div></dl></div></section>';
+    var out = '<section class="hero"><div class="hero-text">' + brandLine(d.settings) + '<p>Good ' + (hr < 12 ? 'morning' : hr < 17 ? 'afternoon' : 'evening') + ', ' + esc(d.me.name.split(' ')[0]) + '. ' + day(d.today, true) + '</p><h1>' + h[0] + '</h1><p>' + h[1] + '</p>' + h[2] +
+      '<dl class="plate"><div><dt>Workstation</dt><dd>' + esc(d.me.station) + '</dd></div><div><dt>Shift</dt><dd>' + esc(d.me.shift) + '</dd></div><div><dt>Reminder</dt><dd>' + clock(d.me.reminder) + '</dd></div><div><dt>Deadline</dt><dd>' + clock(d.me.deadline) + '</dd></div></dl></div>' + growing() + '</section>';
     out += rejected().map(function (r) { return '<section class="note bad-note">' + icon('warn') + '<div><strong>' + esc(r.station) + ', ' + day(r.date, true) + ' was sent back</strong><p>' + esc(r.reviewerName) + ': ' + esc(r.reviewNote) + '</p></div><button class="btn small" type="button" data-act="fix" data-id="' + esc(r.id) + '">Correct it</button></section>'; }).join('');
     out += d.cover.map(function (c) { var ok = d.myHandovers.some(function (x) { return x.date === d.today && x.station === c.station; }); return ok ? '' : '<section class="note">' + icon('team') + '<div><strong>You are covering ' + esc(c.station) + ' for ' + esc(c.name) + '</strong><p>Send a checksheet for this workstation as well.</p></div><button class="btn small" type="button" data-act="cover" data-id="' + esc(c.station) + '">Open checksheet</button></section>'; }).join('');
     var mine = '<section class="panel"><div class="panel-head"><h2>Your last 14 days</h2><a href="#history">History</a></div><div class="strip">' + d.myDays.map(function (x) { return '<div><small>' + DAY[F.weekday(x.date)][0] + '</small>' + cell(x) + '<small>' + Number(x.date.slice(8)) + '</small></div>'; }).join('') + '</div></section>' +
       '<section class="panel"><div class="panel-head"><h2>Work today</h2><a href="#work">' + (w ? 'Revise' : 'Add update') + '</a></div>' + (w ? '<p class="lead-line"><strong>' + esc(w.project || w.status) + '</strong> ' + esc(w.machine) + '</p>' + meter(w.progress) + '<p>' + esc(w.completed || w.planned) + '</p>' + (w.blockers ? '<p class="blocker">' + icon('warn') + esc(w.blockers) + '</p>' : '') : '<p class="quiet-text">No work update yet. Add what you planned, what is done and what is blocking you.</p>') + '</section>';
     out += requestNote() + planToday();
-    return out + (lead() ? teamToday() : '') + '<div class="cols">' + mine + '</div>';
+    return out + (lead() ? teamToday() : '') + gardenPanel() + '<div class="cols">' + mine + '</div>';
+  }
+  /* the month as a plant: one leaf for every verified day */
+  var LEAF_WORD = { approved: 'verified', submitted: 'waiting for review', rejected: 'needs correction', missed: 'missed', pending: 'due today', leave: 'on leave', future: 'still to come' };
+  function growing() {
+    var d = S.data, month = !!d.myMonth, days = (d.myMonth || d.myDays.filter(function (x) { return LEAF_WORD[x.status]; })).map(function (x) { return { status: x.status, tip: day(x.date, true) + ': ' + LEAF_WORD[x.status] }; });
+    var n = days.filter(function (x) { return x.status === 'approved'; }).length, has = {}; days.forEach(function (x) { has[x.status] = 1; });
+    var title = (n ? plural(n, 'leaf').replace('leafs', 'leaves') : 'No leaves yet') + (month ? ' in ' + MONTH[d.today.slice(5, 7) - 1] : ' in 14 days');
+    var said = title + '. ' + ['missed', 'submitted', 'rejected', 'leave'].filter(function (k) { return has[k]; }).map(function (k) { return days.filter(function (x) { return x.status === k; }).length + ' ' + LEAF_WORD[k]; }).join(', ');
+    return '<figure class="grow-fig taped">' + Art.plant(days, d.me.station, said) + '<figcaption><strong>' + title + '</strong><span>One leaf for each verified checksheet</span><ul>' + [['approved', 'Verified'], ['submitted', 'Waiting'], ['rejected', 'To correct'], ['missed', 'Missed'], ['leave', 'Leave']].filter(function (k) { return has[k[0]]; }).map(function (k) { return '<li>' + Art.key(k[0]) + k[1] + '</li>'; }).join('') + '</ul></figcaption></figure>';
+  }
+  function gardenPanel() {
+    var g = S.data.garden; if (!g || g.length < 2) return '';
+    var all = g.reduce(function (a, x) { return a + x.leaves; }, 0);
+    return '<section class="panel"><div class="panel-head"><h2>Team garden, ' + MONTH[S.data.today.slice(5, 7) - 1] + '</h2><strong>' + plural(all, 'leaf').replace('leafs', 'leaves') + '</strong></div><ul class="garden">' + g.map(function (x) { return '<li>' + Art.sprout(Math.min(x.leaves, 27)) + '<strong>' + x.leaves + '</strong><span>' + esc(x.name) + '</span></li>'; }).join('') + '</ul></section>';
   }
   function meter(n) { return '<div class="meter"><i style="width:' + Number(n) + '%"></i><b>' + Number(n) + '%</b></div>'; }
   function teamToday() {
@@ -229,9 +245,27 @@
   function sentToday(st) { return S.data.myHandovers.filter(function (h) { return h.date === S.data.today && h.station === st && h.shift === S.data.me.shift; })[0]; }
   function stations() { return [S.data.me.station].concat(S.data.cover.map(function (c) { return c.station; })); }
   function nextStation() { return stations().filter(function (s) { var h = sentToday(s); return !h || h.status === 'rejected'; })[0] || S.data.me.station; }
+  function greenOn() { return !!S.data.settings.greenCheck && !!F.GREEN; }
+  function greenLeft() { return greenOn() ? F.GREEN.filter(function (c) { return !(H.green || {})[c.key]; }).length : 0; }
+  function greenPanel() {
+    if (!greenOn()) return ''; var g = H.green = H.green || {};
+    return '<section class="panel" id="green"><div class="panel-head"><h2>Green machine check</h2><span id="green-tally">' + (4 - greenLeft()) + ' of 4 answered</span></div><div id="machine-art">' + Art.machine(F.GREEN, g) + '</div><div class="greens">' + F.GREEN.map(function (c, i) {
+      return '<fieldset><legend>' + '<span id="gd-' + c.key + '">' + Art.dot(g[c.key], i + 1) + '</span>' + c.text + '</legend><div class="segs">' + [['yes', 'Yes'], ['no', 'No'], ['na', 'Not here']].map(function (o) { return '<label><input type="radio" id="g-' + c.key + '-' + o[0] + '" name="g-' + c.key + '" value="' + o[0] + '" data-green="' + c.key + '"' + (g[c.key] === o[0] ? ' checked' : '') + '><span>' + o[1] + '</span></label>'; }).join('') + '</div></fieldset>'; }).join('') +
+      '</div><button type="button" class="link-btn" data-act="green-na">No machine at this workstation</button></section>';
+  }
+  function setGreen(k, v) {
+    H.green[k] = v; var note = '';
+    if (k === 'leak' && v === 'no' && !H.abnormality) { H.abnormality = $('#f-abnormality').value = 'Oil or coolant leak'; note = 'Leak added as an abnormality. Describe it under Remarks.'; }
+    F.GREEN.forEach(function (c, i) { $('#gd-' + c.key).innerHTML = Art.dot(H.green[c.key], i + 1); var r = $('#g-' + c.key + '-' + H.green[c.key]); if (r) r.checked = true; });
+    $('#machine-art').innerHTML = Art.machine(F.GREEN, H.green); $('#green-tally').textContent = (4 - greenLeft()) + ' of 4 answered'; saveDraft(); $('#needs').textContent = submitLine(); if (note) toast(note);
+  }
+  function greenLine(h) {
+    if (!h.green) return ''; var bad = F.GREEN.filter(function (c) { return h.green[c.key] === 'no'; }), used = F.GREEN.filter(function (c) { return h.green[c.key] !== 'na'; }).length;
+    return !used ? '' : bad.length ? '<p class="blocker">' + icon('footprint') + '<span><strong>Green check, not met:</strong> ' + bad.map(function (c) { return c.text.toLowerCase(); }).join('; ') + '</span></p>' : '<p class="green-ok">' + icon('footprint') + 'Green check met</p>';
+  }
   function missing() {
     var m = [], left = F.CHECKS.filter(function (c) { return !H.checks[c.key]; }).length;
-    if (!H.machine.trim()) m.push('machine or job number'); if (left) m.push(plural(left, 'check')); if (!H.poster) m.push('poster photo'); if (!H.workstation) m.push('workstation photo');
+    if (!H.machine.trim()) m.push('machine or job number'); if (left) m.push(plural(left, 'check')); if (greenLeft()) m.push(plural(greenLeft(), 'green check')); if (!H.poster) m.push('poster photo'); if (!H.workstation) m.push('workstation photo');
     if (H.abnormality && !H.remarks.trim()) m.push('details of the abnormality'); if (!H.confirm) m.push('your confirmation'); return m;
   }
   function submitLine() { var m = missing(); return m.length ? 'Still needed: ' + m.join(', ') : 'Ready to submit'; }
@@ -250,7 +284,7 @@
       '<form id="handover" data-handover data-form="handover" novalidate><section class="panel">' + (pickStation || '<div class="field"><span>Workstation</span><strong class="fixed">' + esc(H.station) + '</strong></div>') +
       scanField('Machine or job number', 'the machine or job', input('machine', H.machine, 'maxlength="60" autocomplete="off" list="jobs" placeholder="For example ETO-2451"'), 'machine') + '<datalist id="jobs">' + d.myHandovers.map(function (h) { return h.machine; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).slice(0, 8).map(function (m) { return '<option value="' + esc(m) + '">'; }).join('') + '</datalist></section>' +
       '<section class="panel"><div class="panel-head"><h2>Five checks</h2><span id="tally">' + n + ' of 5 done</span></div><div class="gauge" aria-hidden="true">' + F.CHECKS.map(function (c) { return '<i class="' + (H.checks[c.key] ? 'on' : '') + '"></i>'; }).join('') + '</div><div class="checks">' + F.CHECKS.map(function (c) { return '<label class="check"><input type="checkbox" id="c-' + c.key + '" data-check="' + c.key + '"' + (H.checks[c.key] ? ' checked' : '') + '><span class="box">' + icon('check') + '</span><span><strong>' + c.name + ' <em>' + c.jp + '</em></strong><small>' + c.text + '</small></span></label>'; }).join('') + '</div></section>' +
-      '<section class="panel"><div class="panel-head"><h2>Two photos</h2></div><p class="quiet-text">Date, time and workstation are printed on each photo.</p><div class="slots">' + slot('poster', 'Laminated poster', 'Date and ticks readable') + slot('workstation', 'Workstation', 'Whole area in view') + '</div></section>' +
+      greenPanel() + '<section class="panel"><div class="panel-head"><h2>Two photos</h2></div><p class="quiet-text">Date, time and workstation are printed on each photo.</p><div class="slots">' + slot('poster', 'Laminated poster', 'Date and ticks readable') + slot('workstation', 'Workstation', 'Whole area in view') + '</div></section>' +
       '<section class="panel">' + field('Abnormality', select('abnormality', F.ABNORMALITIES, H.abnormality, 'None found')) + field('Remarks', area('remarks', H.remarks, 'maxlength="1000"'), 'Needed when you report an abnormality.') +
       '<label class="agree"><input type="checkbox" id="f-confirm" name="confirm"' + (H.confirm ? ' checked' : '') + '><span>These checks and photos show ' + (old ? 'the corrected condition' : 'my current shift') + '.</span></label></section>' +
       '<div class="submit-bar"><span id="needs">' + esc(submitLine()) + '</span><button class="btn" id="send-handover" type="submit">Submit checksheet</button></div></form>';
@@ -270,7 +304,7 @@
     if (m.length) {
       toast('Still needed: ' + m.join(', '), true);
       var open = F.CHECKS.filter(function (c) { return !H.checks[c.key]; })[0];
-      var t = !H.machine.trim() ? $('#f-machine') : open ? $('#c-' + open.key) : !H.poster ? $('#file-poster') : !H.workstation ? $('#file-workstation') : H.abnormality && !H.remarks.trim() ? $('#f-remarks') : $('#f-confirm');
+      var t = !H.machine.trim() ? $('#f-machine') : open ? $('#c-' + open.key) : greenLeft() ? $('#g-' + F.GREEN.filter(function (c) { return !H.green[c.key]; })[0].key + '-yes') : !H.poster ? $('#file-poster') : !H.workstation ? $('#file-workstation') : H.abnormality && !H.remarks.trim() ? $('#f-remarks') : $('#f-confirm');
       if (t) { t.focus({ preventScroll: true }); (t.closest('label') || t).scrollIntoView({ block: 'center', behavior: 'smooth' }); } return;
     }
     send(btn, 'handover', H, function () { store.del(draftKey()); H = null; fixId = null; stopAlarm(); toast('Checksheet submitted'); }, 'Uploading photos…').then(function () { if (!H || !H.poster) scrollTo(0, 0); });
@@ -332,7 +366,7 @@
 
   /* ---------- history ---------- */
   function sheetCard(h, actions, showName) {
-    return '<article class="sheet"><div class="sheet-head"><div><strong>' + (showName ? esc(h.memberName) : esc(h.station)) + '</strong><small>' + (showName ? esc(h.station) + ', ' : '') + day(h.date, true) + ', shift ' + esc(h.shift) + '</small></div>' + chip(h.status) + '</div><div class="shots">' + photo(h.posterKey, 'Laminated poster') + photo(h.stationKey, 'Workstation') + '</div><dl class="facts"><div><dt>Machine or job</dt><dd>' + esc(h.machine) + '</dd></div><div><dt>Submitted</dt><dd>' + when(h.submittedAt) + (h.onTime ? '' : ' <b class="late">Late</b>') + '</dd></div>' + (h.attempts > 1 ? '<div><dt>Attempt</dt><dd>' + h.attempts + '</dd></div>' : '') + '</dl>' + (h.abnormality ? '<p class="blocker">' + icon('warn') + '<span><strong>' + esc(h.abnormality) + '.</strong> ' + esc(h.remarks) + '</span></p>' : h.remarks ? '<p>' + esc(h.remarks) + '</p>' : '') + (h.reviewedAt ? '<p class="quiet-text">' + esc(h.reviewerName) + ', ' + when(h.reviewedAt) + (h.reviewNote ? ': ' + esc(h.reviewNote) : '') + '</p>' : '') + (actions || '') + '</article>';
+    return '<article class="sheet"><div class="sheet-head"><div><strong>' + (showName ? esc(h.memberName) : esc(h.station)) + '</strong><small>' + (showName ? esc(h.station) + ', ' : '') + day(h.date, true) + ', shift ' + esc(h.shift) + '</small></div>' + chip(h.status) + '</div><div class="shots">' + photo(h.posterKey, 'Laminated poster') + photo(h.stationKey, 'Workstation') + '</div><dl class="facts"><div><dt>Machine or job</dt><dd>' + esc(h.machine) + '</dd></div><div><dt>Submitted</dt><dd>' + when(h.submittedAt) + (h.onTime ? '' : ' <b class="late">Late</b>') + '</dd></div>' + (h.attempts > 1 ? '<div><dt>Attempt</dt><dd>' + h.attempts + '</dd></div>' : '') + '</dl>' + greenLine(h) + (h.abnormality ? '<p class="blocker">' + icon('warn') + '<span><strong>' + esc(h.abnormality) + '.</strong> ' + esc(h.remarks) + '</span></p>' : h.remarks ? '<p>' + esc(h.remarks) + '</p>' : '') + (h.reviewedAt ? '<p class="quiet-text">' + esc(h.reviewerName) + ', ' + when(h.reviewedAt) + (h.reviewNote ? ': ' + esc(h.reviewNote) : '') + '</p>' : '') + (actions || '') + '</article>';
   }
   function workCard(w) { return '<article class="row-card"><div class="grow"><strong>' + day(w.date, true) + (w.project ? ', ' + esc(w.project) : '') + '</strong><p>' + esc(w.status) + (w.machine ? ', ' + esc(w.machine) : '') + '</p>' + meter(w.progress) + (w.planned ? '<p>Planned: ' + esc(w.planned) + '</p>' : '') + (w.completed ? '<p>Completed: ' + esc(w.completed) + '</p>' : '') + (w.blockers ? '<p class="blocker">' + icon('warn') + esc(w.blockers) + '</p>' : '') + '</div></article>'; }
   function historyView() {
@@ -389,11 +423,34 @@
   function csv(kind) {
     var f = filtered(), rows;
     if (kind === 'summary') rows = [['Employee', 'Department', 'Workstation', 'Shift', 'Due days', 'Approved', 'Waiting for review', 'Rejected', 'Missed', 'On time', 'Leave days', 'Weekly off', 'Extra checksheets', 'Total checksheets', 'Compliance %']].concat(f.members.map(function (m) { var s = F.summarize(f.days.filter(function (d) { return d.memberId === m.id; })); return [m.name, m.department, m.station, m.shift, s.due, s.approved, s.submitted, s.rejected, s.missed, s.onTime, s.leave, s.off, s.extra, s.sheets, s.compliance == null ? 'n/a' : s.compliance]; }));
-    else rows = [['Date', 'Employee', 'Department', 'Status', 'Workstation', 'Machine or job', 'Submitted (IST)', 'On time', 'Abnormality', 'Remarks', 'Reviewer', 'Review note', 'Availability', 'Project', 'Planned', 'Completed', 'Progress %', 'Blockers']].concat([].concat.apply([], detail(f, S.repOpt.status).map(function (x) { var w = x.work || {}; return (x.sheets.length ? x.sheets : [{}]).map(function (h) { return [x.day.date, x.member.name, x.member.department, ST[x.day.status][0], h.station || x.member.station, h.machine, h.submittedAt ? F.istDate(Date.parse(h.submittedAt)) + ' ' + F.istTime(Date.parse(h.submittedAt)) : '', h.id ? (h.onTime ? 'Yes' : 'No') : '', h.abnormality, h.remarks, h.reviewerName, h.reviewNote, w.status, w.project, w.planned, w.completed, x.work ? w.progress : '', w.blockers]; }); })));
+    else rows = [['Date', 'Employee', 'Department', 'Status', 'Workstation', 'Machine or job', 'Submitted (IST)', 'On time', 'Abnormality', 'Remarks', 'Reviewer', 'Review note', 'Availability', 'Project', 'Planned', 'Completed', 'Progress %', 'Blockers'].concat(F.GREEN.map(function (c) { return c.short; }))].concat([].concat.apply([], detail(f, S.repOpt.status).map(function (x) { var w = x.work || {}; return (x.sheets.length ? x.sheets : [{}]).map(function (h) { return [x.day.date, x.member.name, x.member.department, ST[x.day.status][0], h.station || x.member.station, h.machine, h.submittedAt ? F.istDate(Date.parse(h.submittedAt)) + ' ' + F.istTime(Date.parse(h.submittedAt)) : '', h.id ? (h.onTime ? 'Yes' : 'No') : '', h.abnormality, h.remarks, h.reviewerName, h.reviewNote, w.status, w.project, w.planned, w.completed, x.work ? w.progress : '', w.blockers].concat(F.GREEN.map(function (c) { return h.green ? { yes: 'Yes', no: 'No', na: 'Not applicable' }[h.green[c.key]] : ''; })); }); })));
     return '\ufeff' + rows.map(function (r) { return r.map(function (v) { v = String(v == null ? '' : v); if (/^[=+\-@\t]/.test(v)) v = "'" + v; return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(','); }).join('\r\n');
   }
   function download(name, text, type) { var a = document.createElement('a'), u = URL.createObjectURL(new Blob([text], { type: type })); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 5000); }
   function dayDialog(m, date, st, sheets, work) { dialog(esc(m.name) + ', ' + day(date, true), '<div class="dlg-body">' + chip(st) + (sheets.map(function (h) { return sheetCard(h); }).join('') || '<p class="quiet-text">No checksheet for this day.</p>') + (work ? '<h3>Work update</h3>' + workCard(work) : '<p class="quiet-text">No work update for this day.</p>') + '</div>'); }
+
+  /* ---------- footprint ---------- */
+  function loadFootprint() {
+    var o = S.fp, d = S.data, p = F.periodOf('month', o.anchor || d.today, d.today), key = p.start; o.key = key;
+    api('report', { start: p.start, end: p.end, workdays: d.settings.workdays }).then(function (r) { if (S.fp.key !== key) return; S.fp.data = r; if (S.route === 'footprint') render(); }).catch(function (e) { problem(e); if (S.fp.key === key && $('#fp')) $('#fp').innerHTML = empty('The board did not load', 'Check the connection.', '<button class="btn small" type="button" data-act="reload-footprint">Load again</button>'); });
+  }
+  function units(n, art) { var u = n <= 40 ? 1 : n <= 400 ? 10 : 100; return { size: u, html: '<div class="units" aria-hidden="true">' + new Array(Math.ceil(n / u) + 1).join(art) + '</div>' }; }
+  function bars(rows, max, tail) { return '<div class="rows">' + rows.map(function (r) { return '<div data-tip="' + esc(r[0] + ': ' + (r[2] || r[1])) + '"><span>' + esc(r[0]) + '</span><i><b style="width:' + (max ? r[1] / max * 100 : 0) + '%"></b></i><strong>' + r[1] + (tail || '') + '</strong></div>'; }).join('') + '</div>'; }
+  function tallyBy(list, f) { var c = {}; list.forEach(function (x) { var k = f(x); c[k] = (c[k] || 0) + 1; }); return Object.keys(c).map(function (k) { return [k, c[k]]; }).sort(function (a, b) { return b[1] - a[1]; }); }
+  function footprintView() {
+    var o = S.fp, d = S.data, start = F.periodOf('month', o.anchor || d.today, d.today).start, name = MONTH[start.slice(5, 7) - 1] + ' ' + start.slice(0, 4), next = start.slice(0, 7) >= d.today.slice(0, 7);
+    return head('Our footprint', esc(d.settings.company) + ', ' + name, '<div class="stepper no-board"><button type="button" class="icon-btn" id="fp-prev" data-act="fp-move" data-id="-1" aria-label="Earlier month">' + icon('back') + '</button><strong>' + name + '</strong><button type="button" class="icon-btn" id="fp-next" data-act="fp-move" data-id="1" aria-label="Later month"' + (next ? ' disabled' : '') + '>' + icon('next') + '</button></div>' + (document.fullscreenEnabled ? '<button type="button" class="btn small ghost no-board" data-act="board">Show on big screen</button>' : '')) + '<div id="fp">' + (o.data ? footprintBody(o.data.handovers) : '<div class="panel skeleton"></div>') + '</div>';
+  }
+  function footprintBody(hs) {
+    if (!hs.length) return empty('Nothing recorded in this month', 'The board fills in as checksheets are sent.');
+    var u = units(hs.length, Art.SHEET), leaks = hs.filter(function (h) { return h.abnormality === 'Oil or coolant leak'; }), lu = units(leaks.length, Art.DROP), other = tallyBy(hs.filter(function (h) { return h.abnormality && h.abnormality !== 'Oil or coolant leak'; }), function (h) { return h.abnormality; }), where = tallyBy(leaks, function (h) { return h.machine; }).slice(0, 5);
+    var checks = hs.filter(function (h) { return h.green && F.GREEN.some(function (c) { return h.green[c.key] !== 'na'; }); }), green = F.GREEN.map(function (c) { var y = checks.filter(function (h) { return h.green[c.key] === 'yes'; }).length, n = checks.filter(function (h) { return h.green[c.key] === 'no'; }).length; return y + n ? [c.short, Math.round(y / (y + n) * 100), y + ' of ' + (y + n) + ' shift ends'] : null; }).filter(Boolean);
+    return '<div class="foot"><section class="panel"><div class="big"><strong>' + hs.length + '</strong><span>' + (hs.length === 1 ? 'checksheet' : 'checksheets') + ' kept off paper</span></div>' + u.html + '<p class="quiet-text">' + (u.size > 1 ? 'Each symbol is up to ' + u.size + ' sheets. ' : '') + 'Counts one printed page for each checksheet. Its ' + plural(hs.length * 2, 'photo') + ' did not need printing either.</p></section>' +
+      '<section class="panel"><div class="big warn"><strong>' + leaks.length + '</strong><span>oil or coolant ' + (leaks.length === 1 ? 'leak' : 'leaks') + ' spotted and reported</span></div>' + (leaks.length ? lu.html + '<h3>By machine or job</h3>' + bars(where, where[0][1]) : '<p class="quiet-text">No leaks were reported in this month.</p>') + '</section>' +
+      '<section class="panel"><h2>Shift ends that were green</h2>' + (green.length ? bars(green, 100, '%') + '<p class="quiet-text">From ' + plural(checks.length, 'machine check') + '. "Not here" answers are left out.</p>' : '<p class="quiet-text">Answers from the green machine check will appear here.</p>') + '</section>' +
+      '<section class="panel"><h2>Also reported</h2>' + (other.length ? bars(other, other[0][1]) : '<p class="quiet-text">No other abnormalities in this month.</p>') + '</section></div>';
+  }
+  function boardMode(on) { document.body.classList.toggle('board-mode', on); }
 
   /* ---------- QR labels ---------- */
   function labelLines() {
@@ -440,9 +497,22 @@
       (kind === 'invite' || ask ? '<label class="agree"><input type="checkbox" name="sendEmail" id="f-sendEmail" checked><span>' + (ask ? 'Email them when approved' : 'Email them the link to the app') + '</span></label>' : '<label class="agree"><input type="checkbox" name="active" id="f-active"' + (m.active ? ' checked' : '') + '><span>Access is on. Switching it off keeps all their records.</span></label>') + '<div class="btn-row"><button class="btn" type="submit">' + (kind === 'invite' ? 'Grant access' : ask ? 'Approve access' : 'Save changes') + '</button>' + (ask ? '<button class="btn danger" type="button" data-act="decline-request" data-id="' + esc(m.id) + '">Decline</button>' : '') + (kind === 'invite' && m.status === 'invited' ? '<button class="btn danger" type="button" data-act="revoke" data-id="' + esc(m.id) + '">Revoke invitation</button>' : '') + '</div></form>');
   }
   function toggle(name, on, title, text) { return '<label class="switch"><span><strong>' + title + '</strong><small>' + text + '</small></span><input type="checkbox" role="switch" id="f-' + name + '" name="' + name + '"' + (on ? ' checked' : '') + '></label>'; }
+  function logoNow(v) { return v ? '<div class="brand"><img src="' + esc(v) + '" alt="Company logo"></div><button type="button" class="link-btn" data-act="logo-off">Remove</button>' : '<span class="quiet-text">No logo yet</span>'; }
+  function prepareLogo(file) {
+    var url = URL.createObjectURL(file), img = new Image();
+    new Promise(function (ok, no) { img.onload = ok; img.onerror = function () { no({ message: 'This file cannot be opened as a picture. Choose a PNG or JPEG.' }); }; img.src = url; }).then(function () {
+      var w = img.naturalWidth || 400, h = img.naturalHeight || 160, out = '';
+      for (var k = Math.min(1, 440 / w, 160 / h); k > .02; k *= .8) {
+        var c = document.createElement('canvas'), g = c.getContext('2d'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k)); g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, c.width, c.height);
+        out = c.toDataURL('image/png'); if (out.length > F.MAX_LOGO) { g.globalCompositeOperation = 'destination-over'; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); out = c.toDataURL('image/jpeg', .85); }
+        if (out.length <= F.MAX_LOGO) break;
+      }
+      S.newLogo = out; if ($('#logo-now')) $('#logo-now').innerHTML = logoNow(out);
+    }).catch(problem).then(function () { URL.revokeObjectURL(url); });
+  }
   function setupView() {
-    var s = S.data.settings;
-    return head('Plant setup') + '<form data-form="settings"><div class="cols"><section class="panel"><h2>Plant</h2>' + field('Company or plant name', input('company', s.company, 'required maxlength="80"')) + field('Working week', select('workdays', [['mon-sat', 'Monday to Saturday'], ['mon-fri', 'Monday to Friday'], ['all', 'All days']], s.workdays)) + field('Departments', area('departments', s.departments.join('\n')), 'One per line.') + field('Workstations', area('stations', s.stations.join('\n')), 'One per line. Offered when you assign people.') + field('Holidays', area('holidays', s.holidays.map(function (h) { return h.date + ' ' + h.name; }).join('\n'), 'placeholder="2027-01-26 Republic Day"'), 'One per line: date, then name. No checksheet is expected on these days.') + '</section><section class="panel"><h2>Rules and reminders</h2>' + toggle('independentReview', s.independentReview, 'Independent review', 'Administrators cannot approve their own records.') + ('accessRequests' in s ? toggle('accessRequests', s.accessRequests, 'Access requests', 'People who are not on the team can sign in and ask. Administrators get an email and decide.') : '') + toggle('emailReminders', s.emailReminders, 'Email reminders', 'Email people at their reminder time if their checksheet is missing.') + toggle('emailEscalation', s.emailEscalation, 'Tell supervisors about missed checksheets', 'Email supervisors and administrators after a deadline passes.') + '<p class="quiet-text">Emails go out within about 15 minutes. A free Gmail account can send to 100 recipients a day.</p><button class="btn" type="submit">Save setup</button></section></div></form>';
+    var s = S.data.settings; S.newLogo = null;
+    return head('Plant setup') + '<form data-form="settings"><div class="cols"><section class="panel"><h2>Plant</h2>' + field('Company or plant name', input('company', s.company, 'required maxlength="80"')) + ('logo' in s ? '<div class="field"><span class="lab">Company logo</span><div class="logo-row"><div id="logo-now">' + logoNow(s.logo) + '</div><label class="btn small ghost scan-file">Choose picture<input type="file" id="logo-file" accept="image/png,image/jpeg,image/webp,image/svg+xml" aria-label="Choose a company logo"></label></div><small>Shown on the front page and the sign-in page.</small></div>' : '') + field('Working week', select('workdays', [['mon-sat', 'Monday to Saturday'], ['mon-fri', 'Monday to Friday'], ['all', 'All days']], s.workdays)) + field('Departments', area('departments', s.departments.join('\n')), 'One per line.') + field('Workstations', area('stations', s.stations.join('\n')), 'One per line. Offered when you assign people.') + field('Holidays', area('holidays', s.holidays.map(function (h) { return h.date + ' ' + h.name; }).join('\n'), 'placeholder="2027-01-26 Republic Day"'), 'One per line: date, then name. No checksheet is expected on these days.') + '</section><section class="panel"><h2>Rules and reminders</h2>' + toggle('independentReview', s.independentReview, 'Independent review', 'Administrators cannot approve their own records.') + ('accessRequests' in s ? toggle('accessRequests', s.accessRequests, 'Access requests', 'People who are not on the team can sign in and ask. Administrators get an email and decide.') : '') + ('greenCheck' in s ? toggle('greenCheck', s.greenCheck, 'Green machine check', 'Ask about power, air, leaks and waste in every 5S handover.') : '') + toggle('emailReminders', s.emailReminders, 'Email reminders', 'Email people at their reminder time if their checksheet is missing.') + toggle('emailEscalation', s.emailEscalation, 'Tell supervisors about missed checksheets', 'Email supervisors and administrators after a deadline passes.') + '<p class="quiet-text">Emails go out within about 15 minutes. A free Gmail account can send to 100 recipients a day.</p><button class="btn" type="submit">Save setup</button></section></div></form>';
   }
 
   /* ---------- reminders ---------- */
@@ -501,6 +571,11 @@
     'plan-update': function (id) { planProgress(findIn(S.data.myPlans, id) || findIn(S.data.teamPlans, id)); },
     'plan-all': function (id, b) { var c = $$('[data-who]'), on = c.some(function (x) { return !x.checked; }); c.forEach(function (x) { x.checked = on; }); b.textContent = on ? 'Clear everyone' : 'Select everyone'; },
     'plan-remove': function (id, b) { if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Remove this task?'; return; } send(b, 'plan-remove', { id: id }, function () { closeDialog(); toast('Task removed'); }); },
+    'green-na': function () { F.GREEN.forEach(function (c) { setGreen(c.key, 'na'); }); },
+    'fp-move': function (n) { var a = F.periodOf('month', S.fp.anchor || S.data.today, S.data.today).start; S.fp.anchor = n < 0 ? F.addDays(a, -1) : F.addDays(a, 32); S.fp.data = null; render(); },
+    'reload-footprint': function () { S.fp.data = null; render(); },
+    board: function () { document.documentElement.requestFullscreen().then(function () { boardMode(true); toast('Press Esc to leave the big screen'); }).catch(function () { toast('This browser does not allow full screen here.', true); }); },
+    'logo-off': function () { S.newLogo = ''; $('#logo-now').innerHTML = logoNow(''); },
     scan: function (id, b) { Scan.open(b.dataset.label, function (text) { fillScan(id, text); }); },
     'print-labels': function () { if (!$('.qr-label')) return toast('Type at least one label first.', true); print(); },
     grant: function () { personForm(null, 'invite'); }, 'edit-member': function (id) { personForm(findIn(S.data.members, id), 'member'); }, 'edit-invite': function (id) { personForm(findIn(S.data.invites, id), 'invite'); },
@@ -535,12 +610,14 @@
     },
     'request-decide': function (v, b, form) { v.id = form.dataset.id; v.decision = 'approved'; v.appUrl = appUrl(); send(b, 'request-decide', v, function (r) { closeDialog(); toast(r.emailed ? 'Access approved and email sent' : 'Access approved. Let them know they can open the app.'); }); },
     member: function (v, b, form) { v.id = form.dataset.id; send(b, 'member', v, function () { closeDialog(); toast('Changes saved'); }); },
-    settings: function (v, b) { v.appUrl = appUrl(); v.departments = lines(v.departments); v.stations = lines(v.stations); v.holidays = lines(v.holidays).map(function (x) { return { date: x.slice(0, 10), name: x.slice(10).replace(/^[\s,:-]+/, '') }; }); send(b, 'settings', v, function () { toast('Setup saved'); }); }
+    settings: function (v, b) { v.appUrl = appUrl(); if (S.newLogo != null) v.logo = S.newLogo; v.departments = lines(v.departments); v.stations = lines(v.stations); v.holidays = lines(v.holidays).map(function (x) { return { date: x.slice(0, 10), name: x.slice(10).replace(/^[\s,:-]+/, '') }; }); send(b, 'settings', v, function () { toast('Setup saved'); }); }
   };
   document.addEventListener('click', function (e) { var b = e.target.closest('[data-act]'); if (b) { try { ACT[b.dataset.act](b.dataset.id, b); } catch (x) { problem(x); } } else if (e.target === $('#dialog')) closeDialog(); });
   document.addEventListener('submit', function (e) { e.preventDefault(); var f = e.target, b = e.submitter || $('[type=submit]', f); FORM[f.dataset.form](values(f), b, f); });
   document.addEventListener('change', function (e) {
     var t = e.target; if (t.dataset.change) return CHANGE[t.dataset.change](t.value, t);
+    if (t.dataset.green) return setGreen(t.dataset.green, t.value);
+    if (t.id === 'logo-file') { if (t.files[0]) prepareLogo(t.files[0]); t.value = ''; return; }
     if (t.dataset.photoFor) { if (t.files[0]) preparePhoto(t.files[0], t.dataset.photoFor); return; }
     if (t.name === 'station' && t.closest('[data-handover]')) { wantStation = t.value; H = null; fixId = null; return render(); }
     if (t.name === 'start' && $('#f-end') && $('#f-end').value < t.value) $('#f-end').value = t.value;
@@ -555,6 +632,7 @@
   var tip = document.createElement('div'); tip.id = 'tip'; document.body.appendChild(tip);
   function showTip(e) { var b = e.target.closest && e.target.closest('[data-tip]'); if (!b) { tip.className = ''; return; } tip.textContent = b.dataset.tip; tip.className = 'show'; var r = b.getBoundingClientRect(), w = tip.offsetWidth; tip.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px'; tip.style.top = Math.max(8, r.top - tip.offsetHeight - 6) + 'px'; }
   document.addEventListener('pointerover', showTip); document.addEventListener('focusin', showTip); addEventListener('scroll', function () { tip.className = ''; }, { passive: true });
+  document.addEventListener('fullscreenchange', function () { if (!document.fullscreenElement) boardMode(false); });
   addEventListener('hashchange', go);
 
   /* ---------- start ---------- */
@@ -564,6 +642,7 @@
     api('status').then(function (r) { if (r.state === 'member') { S.waiting = false; return begin(); } requestScreen(r); if (b && r.state === 'pending') toast('Still waiting for approval'); }).catch(function (e) { if (b) b.removeAttribute('aria-busy'); if (e.code === 'SIGNED_OUT' || e.code === 'NO_ACCESS') signOut(e.message); else if (b) toast(e.message, true); }).then(function () { S.busy = false; });
   }
   setInterval(function () { if (!document.hidden) checkAccess(); }, 60000);
+  setInterval(function () { if (document.body.classList.contains('board-mode') && S.route === 'footprint' && !document.hidden) loadFootprint(); }, 300000);
   function autoRefresh() { if (S.data && !demo && !document.hidden && !S.busy && !$('#dialog').open && (S.route === 'today' || S.route === 'review' || S.route === 'plan' || S.route === 'team')) refresh(true).catch(function (e) { if (e.code !== 'OFFLINE') problem(e); }); }
   setInterval(autoRefresh, 180000); document.addEventListener('visibilitychange', autoRefresh);
   if (!framed && 'serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(function () { /* the app works without it */ });

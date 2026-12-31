@@ -9,7 +9,7 @@ function world() {
   const folder = id => ({ getId: () => id, createFolder: () => folder('folder' + ++n), createFile: b => { const id = 'file' + ++n; files[id] = { b, trashed: false }; return { getId: () => id }; } });
   const sheet = name => { const s = sheets[name] = { name, rows: [] }; return api(s); };
   const api = s => ({
-    getName: () => s.name, getLastRow: () => s.rows.length, getMaxRows: () => 1000, insertRowsAfter() {}, setFrozenRows() {},
+    getName: () => s.name, getLastRow: () => s.rows.length, getLastColumn: () => Math.max(0, ...s.rows.map(r => r.length)), getMaxRows: () => 1000, insertRowsAfter() {}, setFrozenRows() {},
     getRange: (r, c, nr, nc) => { const g = {
       setNumberFormat: () => g, setFontWeight: () => g,
       setValues: v => { v.forEach((row, i) => { assert.equal(row.length, nc); row.forEach(x => { assert.equal(typeof x, 'string'); assert(!/^[=+\-@']/.test(x), 'formula reached the Sheet: ' + x); }); s.rows[r - 1 + i] = row.slice(); }); return g; },
@@ -176,6 +176,31 @@ const tests = {
   'sessions made before this version still work'() {
     const w = team(), body = Buffer.from(JSON.stringify({ sub: 'sub-op@x.com', exp: 9e15 })).toString('base64').replace(/\+/g, '-').replace(/\//g, '_'), t = body + '.' + w.g.mac_(body);
     ok(w.raw({ action: 'data', token: t })); assert.equal(ok(w.raw({ action: 'status', token: t })).state, 'member');
+  },
+  'green machine check: answers, older phones, switch'() {
+    const w = team(), g = { power: 'yes', air: 'no', leak: 'na', waste: 'yes' };
+    no(w.op('handover', sheet({ green: { ...g, air: '' } })), 'INVALID', /air valve/); no(w.op('handover', sheet({ green: 'x' })), 'INVALID');
+    assert.deepEqual(ok(w.op('handover', sheet({ green: { ...g, extra: '=1' } }))).green, g); assert.equal(ok(w.two('handover', sheet({ station: 'ASM-02' }))).green, null);
+    assert.deepEqual(ok(w.sup('data')).pendingHandovers.find(h => h.station === 'ASM-01').green, g);
+    ok(w.boss('settings', settings({ greenCheck: false }))); assert.equal(ok(w.sup('handover', sheet({ station: 'Office', green: g }))).green, null);
+  },
+  'a Sheet from before the green check keeps working'() {
+    const w = team(), T = w.sheets.Handovers; ok(w.op('handover', sheet())); T.rows = T.rows.map(r => r.slice(0, -1)); assert(!T.rows[0].includes('green'));
+    assert.equal(ok(w.op('data')).myHandovers.length, 1); ok(w.two('handover', sheet({ station: 'ASM-02', green: { power: 'yes', air: 'yes', leak: 'yes', waste: 'yes' } })));
+    assert.equal(T.rows[0].at(-1), 'green'); assert.equal(ok(w.op('data')).myHandovers[0].machine, 'MC-1'); assert.equal(ok(w.two('data')).myHandovers[0].green.air, 'yes');
+  },
+  'month and garden: verified days only, names for supervisors only'() {
+    const w = team(); const h = ok(w.op('handover', sheet())); ok(w.sup('review', { id: h.id, decision: 'approved' })); ok(w.two('handover', sheet({ station: 'ASM-02' })));
+    const d = ok(w.op('data')); assert.deepEqual(d.myMonth.map(x => [x.date.slice(8), x.status]), [['28', 'approved'], ['29', 'future'], ['30', 'future'], ['31', 'future']]);
+    assert.deepEqual(d.garden, [{ name: 'ASM-01', leaves: 1 }, { name: 'ASM-02', leaves: 0 }, { name: 'Office', leaves: 0 }]);
+    assert.deepEqual(ok(w.sup('data')).garden.find(x => x.name === 'op'), { name: 'op', leaves: 1 });
+    at('2027-01-03T10:00'); const jan = ok(w.op('data')).myMonth; assert(!jan.some(x => x.date === '2027-01-03')); assert.equal(jan.length, 26); assert.equal(jan[0].status, 'missed');
+  },
+  'company logo: checked, kept by older phones, not copied to the audit log'() {
+    const w = team(), logo = 'data:image/png;base64,' + 'A'.repeat(400);
+    for (const bad of ['data:image/svg+xml;base64,AAAA', 'https://x.com/a.png', 'data:image/png;base64,"><script>', 'data:image/png;base64,' + 'A'.repeat(30000)]) no(w.boss('settings', settings({ logo: bad })), 'INVALID');
+    ok(w.boss('settings', settings({ logo }))); ok(w.boss('settings', settings())); assert.equal(ok(w.op('data')).settings.logo, logo); assert(!JSON.stringify(w.sheets.AuditLog).includes('AAAAAA'));
+    ok(w.boss('settings', settings({ logo: '' }))); assert.equal(ok(w.op('data')).settings.logo, '');
   },
   'work plan: who may plan, update and see it'() {
     const w = team(), plan = o => ({ memberIds: [w.id.op, w.id.two], task: '=Align table', project: 'P1', machine: '', priority: 'High', start: '2026-12-28', end: '2026-12-30', ...o });

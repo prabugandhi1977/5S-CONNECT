@@ -38,11 +38,14 @@ function setup() {
   if (GOOGLE_CLIENT_ID.indexOf('PASTE') === 0) Logger.log('Still to do: put your client ID in GOOGLE_CLIENT_ID.');
 }
 
-// Finds a tab, or adds it. Tabs introduced by a later version appear on their first save.
+// Finds a tab, or adds it. Used when saving. Tabs introduced by a later version appear on their first save.
 function tab_(book, name) {
-  var sheet = book.getSheetByName(name);
-  if (sheet) return sheet;
-  var cols = Object.keys(FiveS.SCHEMA[name]);
+  var sheet = book.getSheetByName(name), cols = Object.keys(FiveS.SCHEMA[name]);
+  if (sheet) {
+    // Columns introduced by a later version get their heading on the next save.
+    if (sheet.getLastColumn() < cols.length) sheet.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight('bold');
+    return sheet;
+  }
   sheet = book.insertSheet(name);
   sheet.getRange(1, 1, sheet.getMaxRows(), cols.length).setNumberFormat('@');
   sheet.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight('bold');
@@ -158,7 +161,7 @@ var FiveS = (function () {
     Members: { id: 's', sub: 's', email: 's', name: 's', picture: 's', role: 's', department: 's', station: 's', shift: 's', reminder: 's', deadline: 's', active: 'b', createdAt: 's', disabledAt: 's' },
     Invites: { id: 's', email: 's', name: 's', role: 's', department: 's', station: 's', shift: 's', reminder: 's', deadline: 's', status: 's', invitedBy: 's', createdAt: 's', claimedBy: 's', claimedAt: 's' },
     Requests: { id: 's', sub: 's', email: 's', name: 's', department: 's', station: 's', note: 's', status: 's', requestedAt: 's', decidedBy: 's', decidedAt: 's' },
-    Handovers: { id: 's', memberId: 's', memberName: 's', department: 's', date: 's', shift: 's', station: 's', machine: 's', checklist: 'j', posterKey: 's', stationKey: 's', abnormality: 's', remarks: 's', status: 's', submittedAt: 's', onTime: 'b', attempts: 'n', reviewerId: 's', reviewerName: 's', reviewNote: 's', reviewedAt: 's' },
+    Handovers: { id: 's', memberId: 's', memberName: 's', department: 's', date: 's', shift: 's', station: 's', machine: 's', checklist: 'j', posterKey: 's', stationKey: 's', abnormality: 's', remarks: 's', status: 's', submittedAt: 's', onTime: 'b', attempts: 'n', reviewerId: 's', reviewerName: 's', reviewNote: 's', reviewedAt: 's', green: 'j' }, // new columns go last, so older rows stay readable
     WorkUpdates: { id: 's', memberId: 's', memberName: 's', date: 's', status: 's', project: 's', machine: 's', planned: 's', completed: 's', progress: 'n', blockers: 's', next: 's', updatedAt: 's' },
     Leaves: { id: 's', memberId: 's', memberName: 's', type: 's', start: 's', end: 's', duration: 's', reason: 's', status: 's', backupId: 's', backupName: 's', requestedAt: 's', reviewerId: 's', reviewerName: 's', reviewNote: 's', reviewedAt: 's' },
     Plans: { id: 's', memberId: 's', memberName: 's', start: 's', end: 's', project: 's', machine: 's', task: 's', priority: 's', status: 's', progress: 'n', note: 's', createdById: 's', createdBy: 's', createdAt: 's', updatedAt: 's' },
@@ -174,6 +177,13 @@ var FiveS = (function () {
     { key: 'standardize', name: 'Standardize', jp: 'Seiketsu', text: 'Laminated poster updated, abnormalities reported' },
     { key: 'sustain', name: 'Sustain', jp: 'Shitsuke', text: 'Condition is safe and ready to hand over' }
   ];
+  // Each is answered yes, no, or na where the workstation has no such thing.
+  var GREEN = [
+    { key: 'power', short: 'Power off', text: 'Power off or on standby' },
+    { key: 'air', short: 'Air valve closed', text: 'Compressed air valve closed' },
+    { key: 'leak', short: 'Free of leaks', text: 'Free of oil and coolant leaks' },
+    { key: 'waste', short: 'Waste sorted', text: 'Waste in the right bin' }
+  ];
   var ROLES = ['operator', 'supervisor', 'admin'];
   var SHIFTS = ['General', 'A', 'B', 'C'];
   var WORK_STATUS = ['On duty', 'Customer site', 'Training', 'Official duty', 'Absent', 'Weekly off'];
@@ -185,11 +195,12 @@ var FiveS = (function () {
   var WORKDAYS = { 'mon-sat': [1, 2, 3, 4, 5, 6], 'mon-fri': [1, 2, 3, 4, 5], all: [0, 1, 2, 3, 4, 5, 6] };
   var DEFAULTS = {
     company: 'Machine Building Division', departments: ['Assembly', 'Machining', 'Electrical', 'Quality'], stations: [],
-    workdays: 'mon-sat', holidays: [], independentReview: true, accessRequests: true, emailReminders: false, emailEscalation: false, appUrl: ''
+    workdays: 'mon-sat', holidays: [], independentReview: true, accessRequests: true, greenCheck: true, logo: '', emailReminders: false, emailEscalation: false, appUrl: ''
   };
   var IST = 330 * 60000;
   var MAX_REQUESTS = 50; // open requests, so strangers cannot flood the list or the mailbox
   var RESUBMIT_DAYS = 7;
+  var MAX_LOGO = 30000; // characters; one Sheet cell holds 50,000
   var MAX_PHOTO = 4000000; // base64 characters, about 3 MB
 
   function AppError(code, message) { this.code = code; this.message = message; this.isAppError = true; }
@@ -425,6 +436,23 @@ var FiveS = (function () {
       var d = dayStatus(ctx, m, date), hs = ctx.handovers[m.id + date] || [];
       return { memberId: m.id, date: date, status: d.status, due: d.due, extra: d.extra, sheets: hs.length, onTime: hs.length > 0 && hs.every(function (h) { return h.onTime; }) };
     }
+    // The working days of this month that count for one person. Later days are 'future'.
+    function monthDays(ctx, m, today) {
+      var p = periodOf('month', today, '9999-12-31');
+      return dateRange(p.start, p.end).filter(function (d) { return d <= today || (ctx.workdays.indexOf(weekday(d)) >= 0 && !ctx.holidays[d]); })
+        .map(function (d) { return describeDay(ctx, m, d); }).filter(function (d) { return ['non-working', 'holiday', 'off', 'not-joined'].indexOf(d.status) < 0; });
+    }
+    // Verified days this month: by person for supervisors, by workstation only for everyone else.
+    function garden(ctx, today, named) {
+      var out = [], at = {};
+      table('Members').filter(function (m) { return m.active; }).sort(function (a, b) { return named ? a.name.localeCompare(b.name) : a.station.localeCompare(b.station); }).forEach(function (m) {
+        var n = monthDays(ctx, m, today).filter(function (d) { return d.status === 'approved'; }).length;
+        if (named) out.push({ name: m.name, leaves: n });
+        else if (at[m.station]) at[m.station].leaves += n;
+        else out.push(at[m.station] = { name: m.station, leaves: n });
+      });
+      return out;
+    }
     function coverFor(me, today) {
       return table('Leaves').filter(function (l) { return l.status === 'approved' && l.backupId === me.id && l.start <= today && today <= l.end; })
         .map(function (l) { var a = byId('Members', l.memberId); return a ? { station: a.station, name: a.name } : null; })
@@ -438,6 +466,7 @@ var FiveS = (function () {
         me: publicMember(me), settings: s, today: today, now: now,
         myStatus: describeDay(ctx, me, today),
         myDays: dateRange(addDays(today, -13), today).map(function (d) { return describeDay(ctx, me, d); }),
+        myMonth: monthDays(ctx, me, today), garden: garden(ctx, today, isLead(me)),
         myHandovers: t.handovers.filter(own).sort(newest('submittedAt')).slice(0, 90),
         myWork: t.work.filter(own).sort(newest('date')).slice(0, 60),
         myLeaves: t.leaves.filter(own).sort(newest('requestedAt')).slice(0, 60),
@@ -499,6 +528,10 @@ var FiveS = (function () {
       if (v.slice(0, 4) !== '/9j/' || !/^[A-Za-z0-9+/]+={0,2}$/.test(v)) fail('INVALID', 'The ' + label + ' photo must be a JPEG image.');
       return v;
     }
+    function greenAnswers(g) {
+      if (g == null || !settings().greenCheck) return null; // also covers phones still on an older version
+      var out = {}; GREEN.forEach(function (c) { out[c.key] = pick(g[c.key], ['yes', 'no', 'na'], 'answer for "' + c.text + '"'); }); return out;
+    }
     function submitHandover(me, p) {
       var now = env.now(), today = istDate(now);
       var checks = p.checks || {}, list = {};
@@ -507,7 +540,7 @@ var FiveS = (function () {
       var machine = text(p.machine, 'Machine or job number', 60, true);
       var abnormality = p.abnormality ? pick(p.abnormality, ABNORMALITIES, 'abnormality') : '';
       var remarks = text(p.remarks, 'Remarks', 1000, !!abnormality);
-      var poster = checkPhoto(p.poster, 'laminated poster'), area = checkPhoto(p.workstation, 'workstation');
+      var green = greenAnswers(p.green), poster = checkPhoto(p.poster, 'laminated poster'), area = checkPhoto(p.workstation, 'workstation');
       // Decides which record this is. Run before the upload and again inside the lock.
       function target() {
         if (p.id) {
@@ -534,7 +567,7 @@ var FiveS = (function () {
           var h = target(), isNew = !h.id;
           if (isNew) h = { memberId: me.id, memberName: me.name, department: me.department, date: today, shift: me.shift, station: h.station, attempts: 0, onTime: istTime(now) <= me.deadline };
           else audit(me, 'handover.resubmitted', h.id, { previousPoster: h.posterKey, previousWorkstation: h.stationKey, rejectedBy: h.reviewerName, note: h.reviewNote });
-          h.machine = machine; h.checklist = list; h.posterKey = keys[0]; h.stationKey = keys[1]; h.abnormality = abnormality; h.remarks = remarks;
+          h.machine = machine; h.checklist = list; h.green = green; h.posterKey = keys[0]; h.stationKey = keys[1]; h.abnormality = abnormality; h.remarks = remarks;
           h.status = 'submitted'; h.submittedAt = stamp(); h.attempts++; h.reviewerId = h.reviewerName = h.reviewNote = h.reviewedAt = '';
           return isNew ? insert('Handovers', h) : save('Handovers', h);
         });
@@ -702,6 +735,12 @@ var FiveS = (function () {
       m.active = active; save('Members', m); audit(me, 'member.updated', m.id, { before: before, after: a, active: active });
       return publicMember(m);
     }
+    function checkLogo(v) {
+      v = String(v || '');
+      if (v && !/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(v)) fail('INVALID', 'The logo must be a PNG or JPEG picture.');
+      if (v.length > MAX_LOGO) fail('INVALID', 'The logo is too large. Choose a simpler picture.');
+      return v;
+    }
     function saveSettings(me, p) {
       requireAdmin(me);
       var names = function (v, label) {
@@ -711,6 +750,7 @@ var FiveS = (function () {
       var s = {
         company: text(p.company, 'Company or plant name', 80, true), departments: names(p.departments, 'Department'), stations: names(p.stations, 'Workstation'),
         workdays: pick(p.workdays, Object.keys(WORKDAYS), 'working week'), independentReview: p.independentReview === true, accessRequests: p.accessRequests !== false,
+        greenCheck: p.greenCheck !== false, logo: p.logo === undefined ? settings().logo : checkLogo(p.logo),
         emailReminders: p.emailReminders === true, emailEscalation: p.emailEscalation === true, appUrl: safeUrl(p.appUrl),
         holidays: (Array.isArray(p.holidays) ? p.holidays : []).slice(0, 200).map(function (h) {
           if (!h || !isDate(h.date)) fail('INVALID', 'Every holiday needs a valid date (YYYY-MM-DD).');
@@ -718,7 +758,8 @@ var FiveS = (function () {
         })
       };
       Object.keys(s).forEach(function (k) { putSetting(k, s[k]); });
-      audit(me, 'settings.saved', 'settings', s);
+      var note = {}; Object.keys(s).forEach(function (k) { note[k] = k === 'logo' ? (s.logo ? 'set' : 'none') : s[k]; });
+      audit(me, 'settings.saved', 'settings', note);
       return s;
     }
 
@@ -769,7 +810,7 @@ var FiveS = (function () {
   }
 
   return {
-    SCHEMA: SCHEMA, CHECKS: CHECKS, ROLES: ROLES, SHIFTS: SHIFTS, WORK_STATUS: WORK_STATUS, LEAVE_TYPES: LEAVE_TYPES, DURATIONS: DURATIONS,
+    SCHEMA: SCHEMA, CHECKS: CHECKS, GREEN: GREEN, MAX_LOGO: MAX_LOGO, ROLES: ROLES, SHIFTS: SHIFTS, WORK_STATUS: WORK_STATUS, LEAVE_TYPES: LEAVE_TYPES, DURATIONS: DURATIONS,
     ABNORMALITIES: ABNORMALITIES, PRIORITIES: PRIORITIES, PLAN_STATUS: PLAN_STATUS, WORKDAYS: WORKDAYS, RESUBMIT_DAYS: RESUBMIT_DAYS, istDate: istDate, istTime: istTime, addDays: addDays, weekday: weekday, dateRange: dateRange,
     periodOf: periodOf, summarize: summarize, createApp: createApp
   };

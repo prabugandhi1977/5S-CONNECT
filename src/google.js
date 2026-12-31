@@ -38,11 +38,14 @@ function setup() {
   if (GOOGLE_CLIENT_ID.indexOf('PASTE') === 0) Logger.log('Still to do: put your client ID in GOOGLE_CLIENT_ID.');
 }
 
-// Finds a tab, or adds it. Tabs introduced by a later version appear on their first save.
+// Finds a tab, or adds it. Used when saving. Tabs introduced by a later version appear on their first save.
 function tab_(book, name) {
-  var sheet = book.getSheetByName(name);
-  if (sheet) return sheet;
-  var cols = Object.keys(FiveS.SCHEMA[name]);
+  var sheet = book.getSheetByName(name), cols = Object.keys(FiveS.SCHEMA[name]);
+  if (sheet) {
+    // Columns introduced by a later version get their heading on the next save.
+    if (sheet.getLastColumn() < cols.length) sheet.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight('bold');
+    return sheet;
+  }
   sheet = book.insertSheet(name);
   sheet.getRange(1, 1, sheet.getMaxRows(), cols.length).setNumberFormat('@');
   sheet.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight('bold');
