@@ -123,3 +123,10 @@ fieldset{border:0;padding:0;margin:0}legend{font-weight:600;padding:0}.pick{max-
 @media(max-width:860px){.plan-head{display:none}.plan-row{grid-template-columns:minmax(0,1fr);gap:8px}.plan-row:nth-child(2){border:0}.plan-who{display:flex;flex-wrap:wrap;align-items:center;gap:0 10px}.plan-who .link-btn{margin-left:auto;min-height:44px}.plan-days{display:grid;grid-template-columns:minmax(0,1fr)}.task,.nothing{grid-column:1/-1!important}}
 
 .ask{color:var(--ink);margin:22px 0 0}.ask-line{margin-bottom:14px}.gate .link-btn{color:#fff;margin-top:14px}
+
+/* scanning and labels */
+[hidden]{display:none!important}
+.lab{display:block;font-weight:600;margin-bottom:6px}.with-scan{display:flex;gap:8px}.with-scan input{flex:1}.with-scan .btn{flex:none;padding:0 14px}
+#scanner{width:min(520px,calc(100vw - 24px))}.scan-view{margin:16px 22px 0;aspect-ratio:4/3;--l:44px;--t:7px}.scan-view video{display:block;width:calc(100% - 24px);height:calc(100% - 24px);margin:12px;object-fit:cover;background:#04161a}.scan-view.taped{overflow:hidden}.scan-say{padding:12px 22px;font-weight:500}#scanner .btn-row{padding:0 22px 20px}.scan-file{position:relative;cursor:pointer}.scan-file input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}.scan-file:focus-within{outline:3px solid var(--tape);outline-offset:2px}
+.label-sheet{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:14px}.qr-label{display:flex;gap:12px;align-items:center;background:#fff;color:#10262b;border:3px solid #f7c600;border-radius:6px;padding:10px;break-inside:avoid}.qr-label svg{width:118px;height:118px;flex:none}.qr-label strong{display:block;font:700 25px/1.05 var(--head);overflow-wrap:anywhere}.qr-label span{display:block;margin:4px 0;line-height:1.25;overflow-wrap:anywhere}.qr-label small{color:#4d6266}
+@media print{@page{margin:10mm}:root{color-scheme:light}body{background:#fff}.no-print,.side,.top,.tabs,.demo-bar,#toast,#alarm,#tip{display:none!important}.shell{display:block}main{padding:0;max-width:none}.label-sheet{grid-template-columns:1fr 1fr;gap:6mm}.qr-label svg{width:34mm;height:34mm}}
