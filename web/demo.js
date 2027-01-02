@@ -36,7 +36,7 @@ var Demo = (function () {
     var app = FiveS.createApp({
       now: function () { return clock || Date.now(); }, uuid: function () { return 'd' + (++n); }, lock: function (f) { return f(); }, mail: function () {},
       rows: function (t) { return tables[t] || (tables[t] = []); },
-      append: function (t, r) { (tables[t] = tables[t] || []).push(r); }, write: function (t, i, r) { tables[t][i] = r; },
+      append: function (t, r) { (tables[t] = tables[t] || []).push(r); }, write: function (t, i, r) { tables[t][i] = r; }, replace: function (t, r) { tables[t] = r; },
       files: {
         store: {}, save: function (name, b64) { var k = 'p' + (++n); this.store[k] = b64; return k; }, remove: function () {},
         get: function (k) { var v = this.store[k]; return v.slice(0, 9) === '/9j/demo/' ? picture(v.split('/')[3], Number(v.split('/')[4])) : v; }
@@ -87,6 +87,14 @@ var Demo = (function () {
       app.handle(who(1), 'plan', { memberIds: x[0].map(function (i) { return ids[i]; }), start: FiveS.addDays(mon, x[1]), end: FiveS.addDays(mon, x[2]), task: x[3], project: JOBS[x[4]][0], machine: JOBS[x[4]][1], priority: x[5] });
       if (x[6]) app.handle(who(1), 'data').teamPlans.filter(function (p) { return p.task === x[3]; }).forEach(function (p) { app.handle(who(1), 'plan-status', { id: p.id, status: x[6], progress: x[7], note: x[8] || '' }); });
     });
+    var later = function (n) { return FiveS.addDays(today, n); }, jobs = JOBS.map(function (j, i) { return { code: j[0], fg: 'FG-10' + (i + 1), name: ['Bearing line 3', 'Press shop transfer', 'Valve test cell', 'Hub assembly'][i], year: today.slice(0, 4), assembly: j[1], machine: '' }; }).concat(['CNC-01', 'CNC-02', 'CNC-03'].map(function (m) { return { code: m, machine: m, assembly: 'Turning centre' }; }));
+    admin('projects', { rows: jobs });
+    var raise = function (i, ago, o) { clock = Math.min(real - 600000, Date.parse(later(-ago) + 'T11:20:00+05:30')); var r = app.handle(who(i), 'issue', Object.assign({ kind: 'Issue', priority: 'Normal', detail: '', team: PEOPLE[i][2] }, o)); clock += 300000; return r.id; }, job = function (n) { var j = jobs[n]; return { project: j.code, fg: j.fg, projectName: j.name, year: j.year, assembly: j.assembly }; };
+    var a = raise(0, 6, Object.assign({ title: 'Base frame bracket missing', detail: 'Two brackets short in the kit. Guard fitting cannot start.', category: 'Material shortage', priority: 'High', due: later(-2), grouping: 'Mechanical', taskGroup: 'Guarding', files: [{ name: 'kit-tray.jpg', data: '/9j/demo/area/7' }] }, job(0)));
+    app.handle(who(1), 'issue', Object.assign({}, app.handle(who(1), 'data').issues.filter(function (x) { return x.id === a; })[0], { ownerId: ids[3] })); app.handle(who(0), 'issue-escalate', { id: a, note: 'Supplier has not confirmed a date. Trial run is at risk.' });
+    var b = raise(5, 3, Object.assign({ kind: 'Pending work', title: 'Panel wiring waits for 24 V supply', category: 'Supplier', due: later(2), grouping: 'Electrical', taskGroup: 'Panel' }, job(2))); app.handle(who(5), 'issue-update', { id: b, status: 'waiting', note: 'Supplier promised delivery this week.' });
+    raise(3, 1, { title: 'Coolant drip at spindle', category: 'Machine fault', machine: 'CNC-01', due: later(1) }); var c = raise(7, 8, Object.assign({ title: 'Bore 0.04 mm oversize on hub plate', category: 'Quality', priority: 'High', due: later(-1) }, job(3))); app.handle(who(1), 'issue-escalate', { id: c, note: 'Needs a decision: rework or replace.' });
+    var e = raise(0, 9, Object.assign({ title: 'Drawing revision does not match part', category: 'Drawing or design' }, job(1))); app.handle(who(1), 'issue-update', { id: e, status: 'resolved', note: 'Revision C released and printed.' });
     clock = real - 5400000;
     app.requestAccess({ sub: 'visitor', email: 'lakshmi.v@example.com' }, { name: 'Lakshmi V', department: 'Assembly', station: 'ASM-02', note: 'Joined the assembly team this week.' });
     clock = 0;

@@ -13,6 +13,7 @@ function world() {
     getRange: (r, c, nr, nc) => { const g = {
       setNumberFormat: () => g, setFontWeight: () => g,
       setValues: v => { v.forEach((row, i) => { assert.equal(row.length, nc); row.forEach(x => { assert.equal(typeof x, 'string'); assert(!/^[=+\-@']/.test(x), 'formula reached the Sheet: ' + x); }); s.rows[r - 1 + i] = row.slice(); }); return g; },
+      clearContent: () => { assert.equal(r - 1 + nr, s.rows.length); s.rows.splice(r - 1, nr); return g; },
       getValues: () => s.rows.slice(r - 1, r - 1 + nr).map(x => x.slice()) }; return g; }
   });
   const book = { getId: () => 'book', getSheetByName: k => sheets[k] ? api(sheets[k]) : null, insertSheet: sheet, getSheets: () => Object.values(sheets).map(api), deleteSheet: s => delete sheets[s.getName()] };
@@ -65,7 +66,7 @@ const tests = {
   },
   'sign-in refuses strangers and tokens not made for this app'() {
     const w = team();
-    { const s = w.google('stranger@x.com').result; assert.equal(s.state, 'none'); for (const a of ['data', 'report', 'photo', 'handover', 'work', 'leave', 'plan', 'invite', 'member', 'settings', 'request-decide']) no(w.raw({ action: a, token: s.token, payload: {} }), 'NO_ACCESS'); } no(w.google('op@x.com', { aud: 'other' }), 'SIGNED_OUT'); no(w.google('op@x.com', { email_verified: 'false' }), 'SIGNED_OUT');
+    { const s = w.google('stranger@x.com').result; assert.equal(s.state, 'none'); for (const a of ['data', 'report', 'photo', 'handover', 'work', 'leave', 'plan', 'issue', 'issue-update', 'issue-escalate', 'issue-log', 'projects', 'invite', 'member', 'settings', 'request-decide']) no(w.raw({ action: a, token: s.token, payload: {} }), 'NO_ACCESS'); } no(w.google('op@x.com', { aud: 'other' }), 'SIGNED_OUT'); no(w.google('op@x.com', { email_verified: 'false' }), 'SIGNED_OUT');
     no(w.google('op@x.com', { exp: '1' }), 'SIGNED_OUT'); no(w.google('op@x.com', { sub: 'someone-else' }), 'NO_ACCESS'); no(w.raw({ action: 'login', idToken: 'junk' }), 'SIGNED_OUT');
   },
   'every request needs a genuine, unexpired session'() {
@@ -176,6 +177,43 @@ const tests = {
   'sessions made before this version still work'() {
     const w = team(), body = Buffer.from(JSON.stringify({ sub: 'sub-op@x.com', exp: 9e15 })).toString('base64').replace(/\+/g, '-').replace(/\//g, '_'), t = body + '.' + w.g.mac_(body);
     ok(w.raw({ action: 'data', token: t })); assert.equal(ok(w.raw({ action: 'status', token: t })).state, 'member');
+  },
+  'project list: paste, change, remove'() {
+    const w = team(), rows = n => Array.from({ length: n }, (_, i) => ({ code: 'P-' + i, fg: 'FG' + i, name: 'Project ' + i, year: '2026', assembly: 'A', machine: '' }));
+    no(w.op('projects', { rows: rows(1) }), 'FORBIDDEN'); no(w.sup('projects', { rows: [{ code: 'X' }, { code: '' }] }), 'INVALID', /Row 2/); no(w.sup('projects', {}), 'INVALID'); assert.equal(ok(w.op('data')).projects.length, 0);
+    assert.deepEqual(ok(w.sup('projects', { rows: rows(300) })), { added: 300, updated: 0, removed: 0 }); assert.deepEqual(ok(w.sup('projects', { rows: [{ code: 'p-1', name: '=New' }, { code: 'Z' }] })), { added: 1, updated: 1, removed: 0 });
+    let list = ok(w.op('data')).projects; assert.equal(list.length, 301); assert.equal(list[1].name, '=New'); const z = list.at(-1);
+    no(w.sup('projects', { rows: [{ id: z.id, code: 'P-2' }] }), 'CONFLICT'); ok(w.sup('projects', { rows: [{ id: z.id, code: 'ZZ' }], remove: list.slice(0, 290).map(x => x.id) }));
+    list = ok(w.op('data')).projects; assert.equal(list.length, 11); assert.equal(list.at(-1).code, 'ZZ'); assert.equal(w.sheets.Projects.rows.length, 12);
+  },
+  'issues: raise, see, own, resolve, close, reopen'() {
+    const w = team(), iss = o => ({ kind: 'Issue', title: 'Bracket missing', detail: '', category: 'Material shortage', priority: 'High', project: 'ETO-1', team: 'Assembly', due: '2026-12-30', ...o });
+    ok(w.boss('invite', person('mc@x.com', { department: 'Machining', station: 'CNC-1' }))); const mc = w.signIn('mc@x.com');
+    for (const [o, re] of [[{ project: '' }, /Scan or enter/], [{ title: '' }, /about/], [{ kind: 'x' }], [{ team: '' }], [{ due: '2026-12-01' }, /past/], [{ due: 'x' }], [{ category: 'x' }]]) no(w.op('issue', iss(o)), 'INVALID', re);
+    const a = ok(w.op('issue', iss({ ownerId: w.id.two, title: '=cmd', files: [{ name: 'a.jpg', data: JPG }, { name: 'b.pdf', data: 'JVBERi0x' }] }))); assert.equal(a.no, 1); assert.equal(a.ownerId, ''); assert.equal(ok(w.op('issue', iss())).no, 2);
+    assert.equal(ok(w.two('data')).issues.length, 2); assert.equal(ok(mc('data')).issues.length, 0); no(mc('issue-log', { id: a.id }), 'INVALID'); no(mc('issue-update', { id: a.id, note: 'x' }), 'INVALID'); no(mc('issue-escalate', { id: a.id, note: 'x' }), 'INVALID');
+    const files = ok(w.two('issue-log', { id: a.id }))[0].files; assert.equal(files.length, 2); ok(w.two('photo', { key: files[1].key })); no(mc('photo', { key: files[1].key }), 'FORBIDDEN'); assert.equal(w.files[files[1].key].b.type, 'application/pdf');
+    no(w.two('issue-update', { id: a.id, status: 'started' }), 'FORBIDDEN'); ok(w.two('issue-update', { id: a.id, note: 'Seen in store' })); no(w.two('issue', { ...a, title: 'x' }), 'FORBIDDEN');
+    ok(w.sup('issue', { ...a, ownerId: ok(mc("data")).me.id })); assert.equal(ok(mc('data')).issues.length, 1); no(mc('issue-update', { id: a.id, status: 'waiting' }), 'INVALID', /waiting for/); ok(mc('issue-update', { id: a.id, status: 'waiting', note: 'Supplier' }));
+    no(mc('issue-update', { id: a.id, status: 'resolved' }), 'INVALID'); ok(mc('issue-update', { id: a.id, status: 'resolved', note: 'Came today' })); no(mc('issue-update', { id: a.id, status: 'closed' }), 'FORBIDDEN'); no(w.op('issue-escalate', { id: a.id, note: 'x' }), 'CONFLICT');
+    ok(w.op('issue-update', { id: a.id, status: 'closed' })); no(w.op('issue-update', { id: a.id, note: 'x' }), 'CONFLICT'); no(w.op('issue-update', { id: a.id, status: 'open' }), 'INVALID', /open again/); const r = ok(w.op('issue-update', { id: a.id, status: 'open', note: 'Wrong part' })); assert.equal(r.closedAt, '');
+    assert.deepEqual(ok(w.op('issue-log', { id: a.id })).map(l => l.action), ['raised', 'note', 'changed', 'status', 'status', 'status', 'status']);
+    const s = ok(w.op('issue', iss({ source: 'h1' }))); no(w.two('issue', iss({ source: 'h1' })), 'CONFLICT'); assert.equal(s.no, 3);
+    ok(w.op('issue-update', { id: s.id, status: 'closed' })); clock += 61 * 86400000; const w2 = w.signIn('op@x.com'); assert(!ok(w2('data')).issues.some(x => x.id === s.id));
+  },
+  'issue files: kinds, size, count, nothing left behind'() {
+    const w = team(), iss = files => ({ kind: 'Issue', title: 'T', category: 'Other', priority: 'Normal', machine: 'M', team: 'Assembly', files }), before = () => Object.values(w.files).filter(f => !f.trashed).length, n = before();
+    for (const f of [{ name: 'a.html', data: JPG }, { name: 'a.svg', data: JPG }, { name: 'a.pdf', data: JPG }, { name: 'constructor', data: JPG }, { name: 'a.constructor', data: JPG }, { name: 'a.jpg', data: '/9j/<' }, { name: 'a.jpg', data: '/9j/' + 'A'.repeat(7000000) }, {}]) no(w.op('issue', iss([f])), 'INVALID');
+    no(w.op('issue', iss(Array(4).fill({ name: 'a.jpg', data: JPG }))), 'INVALID', /up to 3/); assert.equal(before(), n);
+    ok(w.op('issue', { ...iss([]), source: 's' })); no(w.op('issue', { ...iss([{ name: 'a.jpg', data: JPG }]), source: 's' }), 'CONFLICT'); assert.equal(before(), n);
+  },
+  'escalation: who is told, and past the target date'() {
+    const w = team(), iss = o => ({ kind: 'Pending work', title: 'Wiring', category: 'Manpower', priority: 'Normal', machine: 'M1', team: 'Assembly', due: '2026-12-28', ...o });
+    const a = ok(w.op('issue', iss())), n = w.mails.length; no(w.op('issue-escalate', { id: a.id }), 'INVALID', /reason/); no(w.two('issue-escalate', { id: a.id, note: 'x' }), 'FORBIDDEN');
+    assert.deepEqual(ok(w.op('issue-escalate', { id: a.id, note: 'No electrician' })), { level: 1, emailed: 1 }); assert.equal(w.mails.at(-1).to, 'sup@x.com'); assert.match(w.mails.at(-1).body, /No electrician/);
+    assert.equal(ok(w.sup('issue-escalate', { id: a.id, note: 'Need help' })).level, 2); assert.equal(w.mails.at(-1).to, 'boss@example.com'); no(w.op('issue-escalate', { id: a.id, note: 'x' }), 'CONFLICT'); assert.equal(w.mails.length, n + 2);
+    const b = ok(w.op('issue', iss())); at('2026-12-29T09:00'); w.g.sendReminders(); assert.equal(ok(w.op('data')).issues.find(x => x.id === b.id).level, 0);
+    ok(w.boss('settings', settings({ issueEscalation: true }))); const m = w.mails.length; w.g.sendReminders(); w.g.sendReminders(); assert.equal(w.mails.length, m + 1); assert.match(w.mails.at(-1).subject, /1 issue is past/); assert.equal(ok(w.op('data')).issues.find(x => x.id === b.id).level, 1); assert.equal(ok(w.op('issue-log', { id: b.id })).at(-1).actor, '5S Connect');
   },
   'green machine check: answers, older phones, switch'() {
     const w = team(), g = { power: 'yes', air: 'no', leak: 'na', waste: 'yes' };

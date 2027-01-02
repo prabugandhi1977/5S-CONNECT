@@ -134,6 +134,13 @@ function googleApp_() {
     },
     append: function (name, row) { put(name, tab_(book, name).getLastRow() + 1, row); },
     write: function (name, i, row) { put(name, i + 2, row); },
+    // Writes a whole tab in one go: a long pasted list would be too slow row by row.
+    replace: function (name, rows) {
+      var sheet = tab_(book, name), had = sheet.getLastRow() - 1, cols = Object.keys(FiveS.SCHEMA[name]).length;
+      if (rows.length + 1 > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(), rows.length + 1 - sheet.getMaxRows());
+      if (rows.length) sheet.getRange(2, 1, rows.length, cols).setNumberFormat('@').setValues(rows);
+      if (had > rows.length) sheet.getRange(rows.length + 2, 1, had - rows.length, cols).clearContent();
+    },
     lock: function (fn) {
       var lock = LockService.getScriptLock();
       if (!lock.tryLock(30000)) throw { isAppError: true, code: 'BUSY', message: 'Many people are saving right now. Try again in a few seconds.' };
@@ -141,8 +148,8 @@ function googleApp_() {
     },
     mail: function (to, subject, body) { MailApp.sendEmail({ to: to, subject: subject, body: body, name: '5S Connect' }); },
     files: {
-      save: function (name, b64, date) {
-        return monthFolder(date).createFile(Utilities.newBlob(Utilities.base64Decode(b64), 'image/jpeg', name.replace(/[\/\\:*?"<>|]/g, '-'))).getId();
+      save: function (name, b64, date, type) {
+        return monthFolder(date).createFile(Utilities.newBlob(Utilities.base64Decode(b64), type || 'image/jpeg', name.replace(/[\/\\:*?"<>|]/g, '-'))).getId();
       },
       get: function (key) { return Utilities.base64Encode(DriveApp.getFileById(key).getBlob().getBytes()); },
       remove: function (key) { DriveApp.getFileById(key).setTrashed(true); }
@@ -165,6 +172,9 @@ var FiveS = (function () {
     WorkUpdates: { id: 's', memberId: 's', memberName: 's', date: 's', status: 's', project: 's', machine: 's', planned: 's', completed: 's', progress: 'n', blockers: 's', next: 's', updatedAt: 's' },
     Leaves: { id: 's', memberId: 's', memberName: 's', type: 's', start: 's', end: 's', duration: 's', reason: 's', status: 's', backupId: 's', backupName: 's', requestedAt: 's', reviewerId: 's', reviewerName: 's', reviewNote: 's', reviewedAt: 's' },
     Plans: { id: 's', memberId: 's', memberName: 's', start: 's', end: 's', project: 's', machine: 's', task: 's', priority: 's', status: 's', progress: 'n', note: 's', createdById: 's', createdBy: 's', createdAt: 's', updatedAt: 's' },
+    Projects: { id: 's', code: 's', fg: 's', name: 's', year: 's', assembly: 's', machine: 's', updatedAt: 's' },
+    Issues: { id: 's', no: 'n', kind: 's', title: 's', detail: 's', category: 's', priority: 's', status: 's', level: 'n', project: 's', fg: 's', projectName: 's', year: 's', assembly: 's', machine: 's', team: 's', grouping: 's', taskGroup: 's', ownerId: 's', ownerName: 's', raisedById: 's', raisedBy: 's', raisedAt: 's', due: 's', resolvedAt: 's', closedAt: 's', updatedAt: 's', source: 's', lastNote: 's' },
+    IssueLog: { id: 's', issueId: 's', at: 's', actorId: 's', actor: 's', action: 's', status: 's', note: 's', files: 'j' },
     Settings: { id: 's', value: 'j' },
     Notices: { id: 's', at: 's' },
     AuditLog: { id: 's', at: 's', actorId: 's', actorName: 's', action: 's', target: 's', detail: 'j' }
@@ -192,10 +202,18 @@ var FiveS = (function () {
   var ABNORMALITIES = ['Safety hazard', 'Oil or coolant leak', 'Missing tool', 'Machine fault', 'Housekeeping', 'Other'];
   var PRIORITIES = ['Normal', 'High'];
   var PLAN_STATUS = ['planned', 'started', 'blocked', 'done'];
+  var ISSUE_KINDS = ['Issue', 'Pending work'];
+  var ISSUE_TYPES = ['Material shortage', 'Drawing or design', 'Machine fault', 'Quality', 'Tooling', 'Safety', 'Manpower', 'Supplier', 'Customer', 'Other'];
+  var ISSUE_STATUS = ['open', 'started', 'waiting', 'resolved', 'closed'];
+  // Proof that may be attached, with the first characters such a file has in base64.
+  var FILE_TYPES = { jpg: ['image/jpeg', /^\/9j\//], pdf: ['application/pdf', /^JVBER/] };
+  [['docx', 'wordprocessingml.document'], ['xlsx', 'spreadsheetml.sheet'], ['pptx', 'presentationml.presentation']].forEach(function (t) { FILE_TYPES[t[0]] = ['application/vnd.openxmlformats-officedocument.' + t[1], /^UEsD/]; });
+  [['doc', 'msword'], ['xls', 'vnd.ms-excel'], ['ppt', 'vnd.ms-powerpoint']].forEach(function (t) { FILE_TYPES[t[0]] = ['application/' + t[1], /^0M8R4KGx/]; });
+  var MAX_FILE = 7000000, MAX_FILES = 3, MAX_PROJECTS = 2000; // a file of 7,000,000 base64 characters is about 5 MB
   var WORKDAYS = { 'mon-sat': [1, 2, 3, 4, 5, 6], 'mon-fri': [1, 2, 3, 4, 5], all: [0, 1, 2, 3, 4, 5, 6] };
   var DEFAULTS = {
     company: 'Machine Building Division', departments: ['Assembly', 'Machining', 'Electrical', 'Quality'], stations: [],
-    workdays: 'mon-sat', holidays: [], independentReview: true, accessRequests: true, greenCheck: true, logo: '', emailReminders: false, emailEscalation: false, appUrl: ''
+    workdays: 'mon-sat', holidays: [], independentReview: true, accessRequests: true, greenCheck: true, logo: '', emailReminders: false, emailEscalation: false, issueEscalation: false, appUrl: ''
   };
   var IST = 330 * 60000;
   var MAX_REQUESTS = 50; // open requests, so strangers cannot flood the list or the mailbox
@@ -276,8 +294,8 @@ var FiveS = (function () {
   }
 
   /* ---------- the application ---------- */
-  // env: { rows(table), append(table,row), write(table,i,row), lock(fn), now(), uuid(),
-  //        files: {save(name,b64,date), get(key), remove(key)}, mail(to,subject,body) }
+  // env: { rows(table), append(table,row), write(table,i,row), replace(table,rows), lock(fn), now(), uuid(),
+  //        files: {save(name,b64,date,type), get(key), remove(key)}, mail(to,subject,body) }
   function createApp(env) {
     var cache = {};
 
@@ -474,6 +492,8 @@ var FiveS = (function () {
       };
       var plans = table('Plans').filter(function (p) { return p.status !== 'removed' && (p.status !== 'done' || p.end >= addDays(today, -60)); }).sort(newest('start')).reverse();
       out.myPlans = plans.filter(own);
+      out.issues = table('Issues').filter(function (i) { return canSee(me, i) && (i.status !== 'closed' || istDate(Date.parse(i.closedAt)) >= addDays(today, -60)); }).sort(newest('raisedAt'));
+      out.projects = table('Projects').map(function (r) { return { id: r.id, code: r.code, fg: r.fg, name: r.name, year: r.year, assembly: r.assembly, machine: r.machine }; });
       if (isLead(me)) {
         var active = table('Members').filter(function (m) { return m.active; }).sort(function (a, b) { return a.name.localeCompare(b.name); });
         out.team = active.map(function (m) {
@@ -516,6 +536,10 @@ var FiveS = (function () {
     function photo(me, p) {
       var key = String(p.key || '');
       var h = key && find('Handovers', function (r) { return r.posterKey === key || r.stationKey === key; });
+      if (!h && key) {
+        var l = find('IssueLog', function (r) { return (r.files || []).some(function (f) { return f.key === key; }); }), i = l && byId('Issues', l.issueId);
+        if (i && canSee(me, i)) return { data: env.files.get(key) };
+      }
       if (!h || (h.memberId !== me.id && !isLead(me))) fail('FORBIDDEN', 'You cannot open this photo.');
       return { data: env.files.get(key) };
     }
@@ -642,6 +666,140 @@ var FiveS = (function () {
       return save('Plans', r);
     }
 
+    /* issues, pending work and escalation */
+    // Supervisors see everything. Others see what they raised, what they own and what is with their team.
+    function canSee(me, i) { return isLead(me) || i.raisedById === me.id || i.ownerId === me.id || (!!i.team && i.team.toLowerCase() === me.department.toLowerCase()); }
+    function isPart(me, i) { return isLead(me) || i.raisedById === me.id || i.ownerId === me.id; }
+    function issueFor(me, id) { var i = byId('Issues', id); if (!i || !canSee(me, i)) fail('INVALID', 'This issue no longer exists.'); return i; }
+    function checkFiles(list) {
+      list = Array.isArray(list) ? list : [];
+      if (list.length > MAX_FILES) fail('INVALID', 'Attach up to ' + MAX_FILES + ' files at a time.');
+      return list.map(function (f) {
+        var name = text(f && f.name, 'The file name', 120, true), ext = (/\.([a-z]+)$/i.exec(name) || ['', ''])[1].toLowerCase().replace('jpeg', 'jpg'), t = Object.prototype.hasOwnProperty.call(FILE_TYPES, ext) && FILE_TYPES[ext], data = String(f.data || '');
+        if (!t) fail('INVALID', name + ' cannot be attached. Use a photo, PDF, Word, Excel or PowerPoint file.');
+        if (data.length > MAX_FILE) fail('INVALID', name + ' is too large. The limit is 5 MB.');
+        if (!t[1].test(data) || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) fail('INVALID', name + ' is not a valid ' + ext.toUpperCase() + ' file.');
+        return { name: name, type: t[0], data: data };
+      });
+    }
+    // Uploads outside the lock, then saves inside it. Files are removed again if the save is refused.
+    function withFiles(files, label, fn) {
+      var saved = [], date = istDate(env.now());
+      try {
+        files.forEach(function (f) { saved.push({ key: env.files.save(date + '_' + label + '_' + f.name, f.data, date, f.type), name: f.name, type: f.type }); });
+        return locked(function () { return fn(saved); });
+      } catch (e) {
+        saved.forEach(function (f) { try { env.files.remove(f.key); } catch (x) { /* the orphan is harmless */ } });
+        throw e;
+      }
+    }
+    function log(i, me, action, note, files) { return insert('IssueLog', { issueId: i.id, at: stamp(), actorId: me.id, actor: me.name, action: action, status: i.status, note: note || '', files: files && files.length ? files : null }); }
+    function saveIssue(identity, p) {
+      var me = requireMember(identity), files = checkFiles(p.id ? [] : p.files);
+      function read(me) {
+        var old = p.id ? issueFor(me, p.id) : null;
+        if (old && !isPart(me, old)) fail('FORBIDDEN', 'Only the person who raised it, its owner or a supervisor can change this.');
+        var v = {
+          kind: pick(p.kind, ISSUE_KINDS, 'kind'), title: text(p.title, 'What it is about', 140, true), detail: text(p.detail, 'The details', 2000), category: pick(p.category, ISSUE_TYPES, 'type'), priority: pick(p.priority, PRIORITIES, 'priority'),
+          project: text(p.project, 'Project number', 60), fg: text(p.fg, 'FG code', 60), projectName: text(p.projectName, 'Project name', 120), year: text(p.year, 'Project year', 20), assembly: text(p.assembly, 'Assembly', 120), machine: text(p.machine, 'Machine', 60),
+          team: text(p.team, 'Team', 60, true), grouping: text(p.grouping, 'Task grouping', 80), taskGroup: text(p.taskGroup, 'Task group', 80), due: p.due || ''
+        };
+        if (!v.project && !v.machine) fail('INVALID', 'Scan or enter the project or the machine.');
+        if (v.due && !isDate(v.due)) fail('INVALID', 'Enter a valid target date.');
+        if (v.due && (!old || old.due !== v.due) && v.due < istDate(env.now())) fail('INVALID', 'The target date is in the past.');
+        v.ownerId = old ? old.ownerId : ''; v.ownerName = old ? old.ownerName : '';
+        if (isLead(me) && p.ownerId !== undefined && p.ownerId !== v.ownerId) {
+          var o = p.ownerId ? byId('Members', p.ownerId) : null;
+          if (p.ownerId && (!o || !o.active)) fail('INVALID', 'The person you chose no longer has access.');
+          v.ownerId = o ? o.id : ''; v.ownerName = o ? o.name : '';
+        }
+        return { old: old, v: v };
+      }
+      read(me);
+      return withFiles(files, 'issue', function (saved) {
+        me = requireMember(identity); var r = read(me), i = r.old, v = r.v, changes = [];
+        if (!i) {
+          i = { no: table('Issues').reduce(function (a, x) { return Math.max(a, x.no); }, 0) + 1, status: 'open', level: 0, raisedById: me.id, raisedBy: me.name, raisedAt: stamp(), resolvedAt: '', closedAt: '', source: text(p.source, 'The source', 80), lastNote: '' };
+          if (i.source && find('Issues', function (x) { return x.source === i.source; })) fail('CONFLICT', 'An issue has already been raised for this.');
+          Object.keys(v).forEach(function (k) { i[k] = v[k]; }); i.updatedAt = stamp();
+          insert('Issues', i); log(i, me, 'raised', v.ownerName ? 'Assigned to ' + v.ownerName : '', saved); return i;
+        }
+        if (i.status === 'closed') fail('CONFLICT', 'This is closed. Reopen it first.');
+        if (v.ownerId !== i.ownerId) changes.push(v.ownerName ? 'Assigned to ' + v.ownerName : 'No longer assigned');
+        if (v.due !== i.due) changes.push(v.due ? 'Target date ' + v.due : 'Target date removed');
+        if (v.priority !== i.priority) changes.push('Priority ' + v.priority.toLowerCase());
+        if (Object.keys(v).some(function (k) { return ['ownerId', 'ownerName', 'due', 'priority'].indexOf(k) < 0 && v[k] !== i[k]; })) changes.push('Details changed');
+        if (!changes.length) return i;
+        Object.keys(v).forEach(function (k) { i[k] = v[k]; }); i.updatedAt = stamp(); save('Issues', i); log(i, me, 'changed', changes.join('. ')); return i;
+      });
+    }
+    function updateIssue(identity, p) {
+      var me = requireMember(identity), files = checkFiles(p.files);
+      function read(me) {
+        var i = issueFor(me, p.id), to = p.status ? pick(p.status, ISSUE_STATUS, 'status') : i.status, moved = to !== i.status;
+        if (moved && !isPart(me, i)) fail('FORBIDDEN', 'Only the person who raised it, its owner or a supervisor can change the status. You can add a note.');
+        if (moved && to === 'closed' && !isLead(me) && i.raisedById !== me.id) fail('FORBIDDEN', 'The person who raised it or a supervisor closes it. Mark it resolved instead.');
+        if (!moved && i.status === 'closed') fail('CONFLICT', 'This is closed. Reopen it first.');
+        var reopening = moved && (i.status === 'closed' || i.status === 'resolved') && to !== 'closed' && to !== 'resolved';
+        var need = !moved && !files.length ? 'A note or a file' : to === 'waiting' && moved ? 'What it is waiting for' : to === 'resolved' && moved ? 'How it was resolved' : reopening ? 'Why it is open again' : '';
+        return { i: i, to: to, moved: moved, reopening: reopening, note: text(p.note, need || 'The note', 1000, !!need) };
+      }
+      read(me);
+      return withFiles(files, 'issue', function (saved) {
+        me = requireMember(identity); var r = read(me), i = r.i;
+        if (r.moved) {
+          i.status = r.to;
+          if (r.to === 'resolved') i.resolvedAt = stamp();
+          if (r.to === 'closed') { i.closedAt = stamp(); i.resolvedAt = i.resolvedAt || i.closedAt; }
+          if (r.reopening) { i.resolvedAt = i.closedAt = ''; i.level = 0; }
+        }
+        if (r.note) i.lastNote = r.note.slice(0, 200);
+        i.updatedAt = stamp(); save('Issues', i); log(i, me, r.moved ? 'status' : 'note', r.note, saved); return i;
+      });
+    }
+    function describeIssue(i) { return '#' + i.no + ' ' + i.title + '\n' + [i.project, i.projectName, i.machine].filter(Boolean).join(', ') + (i.due ? '\nTarget date: ' + i.due : '') + '\nWith: ' + (i.ownerName || i.team); }
+    function contacts(level) {
+      var on = table('Members').filter(function (m) { return m.active; }), sup = on.filter(function (m) { return m.role === 'supervisor'; });
+      return level === 1 && sup.length ? sup : on.filter(function (m) { return m.role === 'admin'; });
+    }
+    // Operators escalate to supervisors first. A supervisor, or a second step, goes to the administrators.
+    function escalateIssue(identity, p) {
+      var s, to, me, i = locked(function () {
+        me = requireMember(identity); var i = issueFor(me, p.id);
+        if (!isPart(me, i)) fail('FORBIDDEN', 'Only the person who raised it, its owner or a supervisor can escalate this.');
+        if (i.status === 'resolved' || i.status === 'closed') fail('CONFLICT', 'This is already ' + i.status + '.');
+        if (i.level >= 2) fail('CONFLICT', 'This is already with the administrators.');
+        var note = text(p.note, 'The reason', 1000, true);
+        i.level = isLead(me) ? 2 : i.level + 1; i.updatedAt = stamp(); i.lastNote = note.slice(0, 200); save('Issues', i);
+        log(i, me, i.level === 2 ? 'escalated-2' : 'escalated-1', note); s = settings(); to = contacts(i.level).filter(function (m) { return m.id !== me.id; }).map(function (m) { return m.email; });
+        return i;
+      }), sent = 0;
+      to.forEach(function (a) { try { env.mail(a, 'Escalated: #' + i.no + ' ' + i.title.replace(/\s+/g, ' '), me.name + ' escalated this to you.\n\n' + describeIssue(i) + '\n\nReason: ' + i.lastNote + (s.appUrl ? '\n\nOpen 5S Connect: ' + s.appUrl + '#issues' : '')); sent++; } catch (e) { /* the app still shows it */ } });
+      return { level: i.level, emailed: sent };
+    }
+    function issueLog(me, p) { var i = issueFor(me, p.id); return table('IssueLog').filter(function (l) { return l.issueId === i.id; }).map(function (l) { return { at: l.at, actor: l.actor, action: l.action, status: l.status, note: l.note, files: l.files || [] }; }); }
+
+    /* the project list: what a scanned code stands for */
+    function saveProjects(me, p) {
+      requireLead(me);
+      var list = table('Projects').slice(), rows = Array.isArray(p.rows) ? p.rows : [], gone = Array.isArray(p.remove) ? p.remove : [], n = { added: 0, updated: 0, removed: 0 };
+      if (!rows.length && !gone.length) fail('INVALID', 'There is nothing to save.');
+      if (rows.length > MAX_PROJECTS) fail('INVALID', 'Add up to ' + MAX_PROJECTS + ' rows at a time.');
+      var at = {}; list.forEach(function (r) { at[r.code.toLowerCase()] = r; });
+      rows.forEach(function (x, k) {
+        x = x || {}; var label = rows.length > 1 ? 'Row ' + (k + 1) + ': ' : '', v = { code: text(x.code, label + 'ID or code', 60, true), fg: text(x.fg, label + 'FG code', 60), name: text(x.name, label + 'Project name', 120), year: text(x.year, label + 'Project year', 20), assembly: text(x.assembly, label + 'Assembly', 120), machine: text(x.machine, label + 'Machine', 60) };
+        var key = v.code.toLowerCase(), byKey = at[key], old = x.id ? list.filter(function (r) { return r.id === x.id; })[0] : byKey;
+        if (x.id && !old) fail('INVALID', 'This row no longer exists.');
+        if (x.id && byKey && byKey !== old) fail('CONFLICT', v.code + ' is already in the list.');
+        if (old) { delete at[old.code.toLowerCase()]; n.updated++; } else { old = { id: env.uuid() }; list.push(old); n.added++; }
+        Object.keys(v).forEach(function (c) { old[c] = v[c]; }); old.updatedAt = stamp(); at[key] = old;
+      });
+      list = list.filter(function (r) { if (gone.indexOf(r.id) < 0) return true; n.removed++; return false; });
+      if (list.length > MAX_PROJECTS) fail('INVALID', 'The list can hold ' + MAX_PROJECTS + ' rows. Remove finished projects first.');
+      env.replace('Projects', list.map(function (r) { return encode('Projects', r); })); cache.Projects = list;
+      audit(me, 'projects.saved', 'projects', n); return n;
+    }
+
     /* leave */
     function submitLeave(me, p) {
       var today = istDate(env.now());
@@ -751,7 +909,7 @@ var FiveS = (function () {
         company: text(p.company, 'Company or plant name', 80, true), departments: names(p.departments, 'Department'), stations: names(p.stations, 'Workstation'),
         workdays: pick(p.workdays, Object.keys(WORKDAYS), 'working week'), independentReview: p.independentReview === true, accessRequests: p.accessRequests !== false,
         greenCheck: p.greenCheck !== false, logo: p.logo === undefined ? settings().logo : checkLogo(p.logo),
-        emailReminders: p.emailReminders === true, emailEscalation: p.emailEscalation === true, appUrl: safeUrl(p.appUrl),
+        emailReminders: p.emailReminders === true, emailEscalation: p.emailEscalation === true, issueEscalation: p.issueEscalation === true, appUrl: safeUrl(p.appUrl),
         holidays: (Array.isArray(p.holidays) ? p.holidays : []).slice(0, 200).map(function (h) {
           if (!h || !isDate(h.date)) fail('INVALID', 'Every holiday needs a valid date (YYYY-MM-DD).');
           return { date: h.date, name: text(h.name, 'Holiday name', 60) || 'Holiday' };
@@ -766,9 +924,9 @@ var FiveS = (function () {
     /* e-mail reminders, called on a timer */
     function runReminders() {
       var s = settings();
-      if (!s.emailReminders && !s.emailEscalation) return { reminders: 0, late: 0 };
+      if (!s.emailReminders && !s.emailEscalation && !s.issueEscalation) return { reminders: 0, late: 0 };
       var batch = locked(function () {
-        var now = env.now(), today = istDate(now), time = istTime(now), ctx = statusContext(allTables(), s, now), out = { remind: [], late: [], leads: [] };
+        var now = env.now(), today = istDate(now), time = istTime(now), ctx = statusContext(allTables(), s, now), out = { remind: [], late: [], leads: [], issues: [], sups: [] };
         function once(key) { if (byId('Notices', key)) return false; insert('Notices', { id: key, at: stamp() }); return true; }
         table('Members').filter(function (m) { return m.active; }).forEach(function (m) {
           if (isLead(m)) out.leads.push(m.email);
@@ -776,6 +934,11 @@ var FiveS = (function () {
           if (s.emailReminders && st === 'pending' && time >= m.reminder && once(today + '|remind|' + m.id)) out.remind.push(m);
           if (s.emailEscalation && st === 'missed' && once(today + '|late|' + m.id)) out.late.push(m);
         });
+        if (s.issueEscalation && time >= '08:00') table('Issues').forEach(function (i) {
+          if (!i.due || i.due >= today || i.level || i.status === 'resolved' || i.status === 'closed') return;
+          i.level = 1; i.updatedAt = stamp(); save('Issues', i); log(i, { id: 'timer', name: '5S Connect' }, 'escalated-1', 'The target date has passed.'); out.issues.push(i);
+        });
+        out.sups = contacts(1).map(function (m) { return m.email; });
         return out;
       });
       var link = s.appUrl ? '\n\nOpen 5S Connect: ' + s.appUrl : '';
@@ -784,17 +947,21 @@ var FiveS = (function () {
       if (batch.late.length) batch.leads.forEach(function (to) {
         send(to, batch.late.length + ' 5S checksheet' + (batch.late.length > 1 ? 's' : '') + ' overdue', 'Not submitted by today\'s deadline:\n\n' + batch.late.map(function (m) { return m.name + ', ' + m.station + ' (shift ' + m.shift + ', due ' + m.deadline + ')'; }).join('\n') + link);
       });
-      return { reminders: batch.remind.length, late: batch.late.length };
+      if (batch.issues.length) batch.sups.forEach(function (to) { send(to, batch.issues.length + (batch.issues.length > 1 ? ' issues are' : ' issue is') + ' past the target date', batch.issues.map(describeIssue).join('\n\n') + link); });
+      return { issues: batch.issues.length, reminders: batch.remind.length, late: batch.late.length };
     }
 
-    var READS = { data: getData, report: report, photo: photo };
-    var WRITES = { work: saveWork, leave: submitLeave, 'leave-cancel': cancelLeave, review: reviewHandover, 'leave-review': reviewLeave, 'invite-revoke': revokeInvite, member: updateMember, settings: saveSettings, plan: savePlan, 'plan-remove': removePlan, 'plan-status': updatePlan };
+    var READS = { data: getData, report: report, photo: photo, 'issue-log': issueLog };
+    var WRITES = { work: saveWork, leave: submitLeave, 'leave-cancel': cancelLeave, review: reviewHandover, 'leave-review': reviewLeave, 'invite-revoke': revokeInvite, member: updateMember, settings: saveSettings, plan: savePlan, 'plan-remove': removePlan, 'plan-status': updatePlan, projects: saveProjects };
     // The only way in for signed-in requests. The role is read from storage every time.
     function handle(identity, action, payload) {
       payload = payload && typeof payload === 'object' ? payload : {};
       cache = {};
       if (Object.prototype.hasOwnProperty.call(READS, action)) return READS[action](requireMember(identity), payload);
       if (action === 'handover') return submitHandover(requireMember(identity), payload); // locks itself, after the slow upload
+      if (action === 'issue') return saveIssue(identity, payload);
+      if (action === 'issue-update') return updateIssue(identity, payload);
+      if (action === 'issue-escalate') return escalateIssue(identity, payload);
       if (action === 'invite') {
         var inv = locked(function () { return invite(requireMember(identity), payload); });
         return { invite: inv, emailed: mailInvite(payload, inv) };
@@ -811,7 +978,7 @@ var FiveS = (function () {
 
   return {
     SCHEMA: SCHEMA, CHECKS: CHECKS, GREEN: GREEN, MAX_LOGO: MAX_LOGO, ROLES: ROLES, SHIFTS: SHIFTS, WORK_STATUS: WORK_STATUS, LEAVE_TYPES: LEAVE_TYPES, DURATIONS: DURATIONS,
-    ABNORMALITIES: ABNORMALITIES, PRIORITIES: PRIORITIES, PLAN_STATUS: PLAN_STATUS, WORKDAYS: WORKDAYS, RESUBMIT_DAYS: RESUBMIT_DAYS, istDate: istDate, istTime: istTime, addDays: addDays, weekday: weekday, dateRange: dateRange,
+    ABNORMALITIES: ABNORMALITIES, PRIORITIES: PRIORITIES, PLAN_STATUS: PLAN_STATUS, ISSUE_KINDS: ISSUE_KINDS, ISSUE_TYPES: ISSUE_TYPES, ISSUE_STATUS: ISSUE_STATUS, FILE_TYPES: Object.keys(FILE_TYPES), MAX_FILE: MAX_FILE, MAX_FILES: MAX_FILES, WORKDAYS: WORKDAYS, RESUBMIT_DAYS: RESUBMIT_DAYS, istDate: istDate, istTime: istTime, addDays: addDays, weekday: weekday, dateRange: dateRange,
     periodOf: periodOf, summarize: summarize, createApp: createApp
   };
 })();

@@ -134,6 +134,13 @@ function googleApp_() {
     },
     append: function (name, row) { put(name, tab_(book, name).getLastRow() + 1, row); },
     write: function (name, i, row) { put(name, i + 2, row); },
+    // Writes a whole tab in one go: a long pasted list would be too slow row by row.
+    replace: function (name, rows) {
+      var sheet = tab_(book, name), had = sheet.getLastRow() - 1, cols = Object.keys(FiveS.SCHEMA[name]).length;
+      if (rows.length + 1 > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(), rows.length + 1 - sheet.getMaxRows());
+      if (rows.length) sheet.getRange(2, 1, rows.length, cols).setNumberFormat('@').setValues(rows);
+      if (had > rows.length) sheet.getRange(rows.length + 2, 1, had - rows.length, cols).clearContent();
+    },
     lock: function (fn) {
       var lock = LockService.getScriptLock();
       if (!lock.tryLock(30000)) throw { isAppError: true, code: 'BUSY', message: 'Many people are saving right now. Try again in a few seconds.' };
@@ -141,8 +148,8 @@ function googleApp_() {
     },
     mail: function (to, subject, body) { MailApp.sendEmail({ to: to, subject: subject, body: body, name: '5S Connect' }); },
     files: {
-      save: function (name, b64, date) {
-        return monthFolder(date).createFile(Utilities.newBlob(Utilities.base64Decode(b64), 'image/jpeg', name.replace(/[\/\\:*?"<>|]/g, '-'))).getId();
+      save: function (name, b64, date, type) {
+        return monthFolder(date).createFile(Utilities.newBlob(Utilities.base64Decode(b64), type || 'image/jpeg', name.replace(/[\/\\:*?"<>|]/g, '-'))).getId();
       },
       get: function (key) { return Utilities.base64Encode(DriveApp.getFileById(key).getBlob().getBytes()); },
       remove: function (key) { DriveApp.getFileById(key).setTrashed(true); }

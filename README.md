@@ -20,3 +20,9 @@ Setup is in [SETUP.md](SETUP.md).
     node tests/scan.js      # needs Playwright and ffmpeg
 
 The addresses in `web/config.js` are public by design. Never commit a Google client secret or the script's `SESSION_SECRET`.
+## Issues and project list
+
+- **Issues** holds issues and pending work against a scanned project or machine, with an owner, target date, status, proof files (photo, PDF, Word, Excel, PowerPoint, 5 MB each) and a history. Operators see what they raised, what they own and what is with their team; supervisors and administrators see all.
+- **Escalate** sends it to the supervisors, then to the administrators, by email. A supervisor's escalation goes straight to the administrators. Plant setup can also escalate overdue issues each morning.
+- **Project list** maps a code to its FG code, project name, year, assembly and machine, so one scan fills in every field. Paste it from Excel.
+
