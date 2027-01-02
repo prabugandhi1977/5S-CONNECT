@@ -160,7 +160,7 @@
     };
     var cut = tabCount(), more = items.slice(cut), tabs = items.length > cut + 1 ? items.slice(0, cut).map(function (n) { return link(n, true); }).join('') + '<button type="button" data-act="more"' + (more.some(function (n) { return n[0] === S.route; }) ? ' aria-current="page"' : '') + '>' + icon('more') + '<span>More</span></button>' : items.map(function (n) { return link(n, true); }).join('');
     return (demo ? '<div class="demo-bar"><span>Demo with sample people. Nothing is saved.</span><label>View as <select id="demo-role" data-change="demo-role">' + opts([['operator', 'Operator'], ['supervisor', 'Supervisor'], ['admin', 'Administrator']], S.demoRole) + '</select></label></div>' : '') +
-      '<div class="shell"><aside class="side">' + logo() + '<nav aria-label="Main">' + items.map(function (n) { return link(n); }).join('') + '</nav></aside><div class="main"><div class="top"><a class="top-logo" href="#today" aria-label="Today">' + logo() + '</a><span class="company">' + esc(S.data.settings.company) + '</span><button class="who" type="button" data-act="account"><span class="avatar">' + esc(initials(S.data.me.name)) + '</span><span class="who-name">' + esc(S.data.me.name) + '</span></button></div><main id="view" tabindex="-1">' + view + '</main></div>' + jobList() + '<nav class="tabs" aria-label="Main">' + tabs + '</nav></div>';
+      '<div class="shell"><aside class="side">' + logo() + '<nav aria-label="Main">' + items.map(function (n) { return link(n); }).join('') + '</nav></aside><div class="main"><div class="top"><a class="top-logo" href="#today" aria-label="Today">' + logo() + '</a><span class="company">' + esc(S.data.settings.company) + '</span><button class="who" type="button" data-act="account"><span class="avatar">' + esc(initials(S.data.me.name)) + '</span><span class="who-name">' + esc(S.data.me.name) + '</span></button></div><main id="view" tabindex="-1">' + view + '</main></div><nav class="tabs" aria-label="Main">' + tabs + '</nav></div>';
   }
   var VIEWS = { today: todayView, handover: handoverView, issues: issuesView, projects: projectsView, plan: planView, work: workView, leave: leaveView, history: historyView, review: reviewView, reports: reportsView, footprint: footprintView, labels: labelsView, team: teamView, setup: setupView };
   function render() {
@@ -322,19 +322,25 @@
   }
 
   /* ---------- project list lookup ---------- */
-  function jobList() { var p = S.data.projects; return p && p.length ? '<datalist id="dl-projects">' + p.slice(0, 500).map(function (r) { return '<option value="' + esc(r.code) + '">' + esc([r.name, r.assembly, r.machine].filter(Boolean).join(', ')) + '</option>'; }).join('') + '</datalist>' : ''; }
   function lookup(v) {
     v = String(v || '').trim().toLowerCase(); var p = S.data.projects || []; if (!v) return null;
     return p.filter(function (r) { return r.code.toLowerCase() === v; })[0] || one(p.filter(function (r) { return r.fg.toLowerCase() === v; })) || one(p.filter(function (r) { return r.machine.toLowerCase() === v; })) || null;
   }
   function one(a) { return a.length === 1 ? a[0] : null; }
-  function setField(name, v) { var el = $('#f-' + name); if (el && v) { el.value = el.maxLength > 0 ? v.slice(0, el.maxLength) : v; el.dispatchEvent(new Event('input', { bubbles: true })); } return !!el; }
-  // Fills the project and machine boxes of the work, plan and handover forms.
-  function fillJob(r, machine) {
-    if (!$('#f-project')) { var v = [r.name || r.fg || !r.machine ? r.code : '', machine || r.machine || r.assembly].filter(Boolean).join(' ').slice(0, 60); setField('machine', v); return v; }
-    if (r.name || r.fg || !r.machine) setField('project', r.code);
-    setField('machine', machine || r.machine || r.assembly);
-    return [r.code, r.name, r.assembly, r.machine].filter(Boolean).filter(function (x, i, a) { return a.indexOf(x) === i; }).join(', ');
+  // One box on the work and plan forms. The machine is kept beside it and shown underneath.
+  function jobBox(v) {
+    var code = v.project || v.machine || '';
+    return '<div class="job-box">' + scanField('Machine or job number', 'the machine or job', input('project', code, 'maxlength="60" autocomplete="off" list="dl-job" placeholder="For example ETO-2451"'), 'project') + '<small id="job-line" aria-live="polite">' + jobLine(code, v.machine) + '</small><input type="hidden" id="f-machine" name="machine" value="' + esc(v.machine) + '">' + recentJobs() + '</div>';
+  }
+  function jobLine(code, machine, row) { row = row || lookup(code); return [row && row.name, machine].filter(function (x, i, a) { return x && x !== code && a.indexOf(x) === i; }).map(esc).join(', '); }
+  function setJob(code, machine, row) {
+    row = row || lookup(code) || lookup(machine); code = (row ? row.code : code || machine).slice(0, 60); machine = (machine || (row ? row.machine || row.assembly : '')).slice(0, 60);
+    $('#f-project').value = code; $('#f-machine').value = machine; $('#job-line').innerHTML = jobLine(code, machine, row); return [code, machine].filter(function (x, i, a) { return x && a.indexOf(x) === i; }).join(', ');
+  }
+  // A machine that belongs to no project is saved as the machine, not as a project.
+  function splitJob(v) {
+    v.project = v.project.trim(); v.machine = v.machine.trim(); var row = lookup(v.project);
+    if (v.project && (v.project === v.machine || (row && row.machine && !row.name && !row.fg))) { v.machine = v.machine || v.project; v.project = ''; }
   }
 
   /* ---------- issues, pending work, escalation ---------- */
@@ -506,7 +512,7 @@
   function planForm(p, who) {
     var d = S.data, start = S.planWeek && S.planWeek > d.today ? F.periodOf('week', S.planWeek, '9999-12-31').start : d.today, isNew = !p; p = p || { task: '', project: '', machine: '', priority: 'Normal', start: start, end: start };
     dialog(isNew ? 'Add work' : 'Work for ' + esc(p.memberName), '<form class="dlg-body" data-form="plan" data-id="' + esc(p.id || '') + '">' + (isNew ? '<fieldset class="field"><legend>Who is it for?</legend><button class="link-btn" type="button" data-act="plan-all">Select everyone</button><div class="pick">' + d.team.map(function (t) { return '<label class="agree"><input type="checkbox" data-who="' + esc(t.member.id) + '"' + (t.member.id === who ? ' checked' : '') + '><span>' + esc(t.member.name) + '<small>' + esc(t.member.station) + '</small></span></label>'; }).join('') + '</div></fieldset>' : '<p>' + chip(p.status, p.status === 'started' ? 'In progress, ' + p.progress + '%' : '') + (p.note ? ' ' + esc(p.note) : '') + '</p>') +
-      field('Work to do', area('task', p.task, 'required maxlength="500"')) + '<div class="two">' + scanField('Project number', 'the project', input('project', p.project, 'maxlength="60" list="dl-projects" placeholder="ETO-2451"'), 'project') + scanField('Machine or subassembly', 'the machine', input('machine', p.machine, 'maxlength="60"'), 'machine') + field('First day', input('start', p.start, 'type="date" required')) + field('Last day', input('end', p.end, 'type="date" required')) + '</div><div class="field"><span>Priority</span>' + radios('priority', F.PRIORITIES, p.priority) + '</div><div class="btn-row"><button class="btn" type="submit">' + (isNew ? 'Add work' : 'Save changes') + '</button>' + (isNew ? '' : '<button class="btn ghost" type="button" data-act="plan-update" data-id="' + esc(p.id) + '">Update progress</button><button class="btn danger" type="button" data-act="plan-remove" data-id="' + esc(p.id) + '">Remove</button>') + '</div></form>');
+      field('Work to do', area('task', p.task, 'required maxlength="500"')) + jobBox(p) + '<div class="two">' + field('First day', input('start', p.start, 'type="date" required')) + field('Last day', input('end', p.end, 'type="date" required')) + '</div><div class="field"><span>Priority</span>' + radios('priority', F.PRIORITIES, p.priority) + '</div><div class="btn-row"><button class="btn" type="submit">' + (isNew ? 'Add work' : 'Save changes') + '</button>' + (isNew ? '' : '<button class="btn ghost" type="button" data-act="plan-update" data-id="' + esc(p.id) + '">Update progress</button><button class="btn danger" type="button" data-act="plan-remove" data-id="' + esc(p.id) + '">Remove</button>') + '</div></form>');
   }
   function planProgress(p) {
     dialog(esc(p.task), '<form class="dlg-body" data-form="plan-status" data-id="' + esc(p.id) + '"><p class="quiet-text">' + [p.project, p.machine, span(p.start, p.end)].filter(Boolean).map(esc).join(', ') + '. Planned by ' + esc(p.createdBy) + '.</p><div class="field gap-top"><span>Status</span><div class="segs" role="radiogroup">' + F.PLAN_STATUS.map(function (s) { return '<label><input type="radio" name="status" id="ps-' + s + '" value="' + s + '"' + (s === p.status ? ' checked' : '') + '><span>' + ST[s][0] + '</span></label>'; }).join('') + '</div></div><label class="field"><span>Progress <output id="prog-out">' + p.progress + '%</output></span><input type="range" id="f-progress" name="progress" min="0" max="100" step="5" value="' + p.progress + '"></label>' + field('Note', area('note', p.note, 'maxlength="500"'), 'Needed if the work is blocked.') + '<button class="btn" type="submit">Save progress</button></form>');
@@ -515,7 +521,7 @@
   /* ---------- work and leave ---------- */
   function workView() {
     var d = S.data, today = d.myWork[0] && d.myWork[0].date === d.today ? d.myWork[0] : null, last = d.myWork[0] || {}, jobs = (d.myPlans || []).filter(function (p) { return active(p, d.today); }), w = today || (jobs.length ? { status: 'On duty', project: jobs[0].project, machine: jobs[0].machine, planned: jobs.map(function (p) { return p.task; }).join('\n'), progress: jobs[0].progress } : { status: 'On duty', project: last.project, machine: last.machine, planned: last.next, progress: 0 });
-    return head('Work update', day(d.today, true) + (today ? '. Last saved ' + when(today.updatedAt) : '')) + '<form data-form="work"><section class="panel"><div class="field"><span>Where are you today?</span>' + radios('status', F.WORK_STATUS, w.status) + '</div><div class="two">' + scanField('Project number', 'the project', input('project', w.project, 'maxlength="60" list="dl-projects" placeholder="ETO-2451"'), 'project') + scanField('Machine or subassembly', 'the machine', input('machine', w.machine, 'maxlength="60"'), 'machine') + '</div>' +
+    return head('Work update', day(d.today, true) + (today ? '. Last saved ' + when(today.updatedAt) : '')) + '<form data-form="work"><section class="panel"><div class="field"><span>Where are you today?</span>' + radios('status', F.WORK_STATUS, w.status) + '</div>' + jobBox(w) +
       field('Planned today', area('planned', w.planned, 'maxlength="1500"'), !today && jobs.length ? 'Filled in from your work plan.' : !today && last.next ? 'Filled in from your last "next activity".' : '') + field('Completed', area('completed', w.completed, 'maxlength="1500"')) +
       '<label class="field"><span>Progress <output id="prog-out">' + Number(w.progress) + '%</output></span><input type="range" id="f-progress" name="progress" min="0" max="100" step="5" value="' + Number(w.progress) + '"></label></section><section class="panel">' +
       field('Blockers or support needed', area('blockers', w.blockers, 'maxlength="1000" placeholder="Material, engineering, quality, maintenance"')) + field('Next activity', area('next', w.next, 'maxlength="1000"')) + '<button class="btn" type="submit">' + (today ? 'Save changes' : 'Save work update') + '</button></section></form>';
@@ -643,17 +649,15 @@
   }
   function fillScan(name, text) {
     var target = $('#f-' + name); if (!target) return;
-    var c = Scan.parse(text), job = lookup(c.plain || c.project) || lookup(c.machine), project = $('#f-project'), put = function (el, v) { el.value = v.slice(0, 60); el.dispatchEvent(new Event('input', { bubbles: true })); };
-    if ($('#job-more')) {
-      if (c.plain != null && (!c.plain || c.plain.length > 60)) return toast('This code holds a link or long text, not a machine or job number.', true);
-      toast('Scanned ' + issueJob(c.plain || c.project || '', c.machine || '', job));
-    } else if (job && (project || name === 'machine')) {
-      toast('Scanned ' + fillJob(job, c.machine));
-    } else if (c.plain != null) {
-      if (!c.plain || c.plain.length > 60) return toast('This code holds a link or long text, not a machine or job number.', true);
-      put(target, c.plain); toast('Scanned ' + c.plain);
-    } else if (project) { if (c.project) put(project, c.project); if (c.machine) put($('#f-machine'), c.machine); toast('Scanned ' + [c.project, c.machine].filter(Boolean).join(', ')); }
-    else { put(target, [c.project, c.machine].filter(Boolean).join(' ')); toast('Scanned ' + target.value); }
+    var c = Scan.parse(text), job = lookup(c.plain || c.project) || lookup(c.machine);
+    if (c.plain != null && (!c.plain || c.plain.length > 60)) return toast('This code holds a link or long text, not a machine or job number.', true);
+    var code = c.plain || c.project || '', machine = c.machine || '', said;
+    if (name === 'project') said = ($('#job-more') ? issueJob : setJob)(code, machine, job);
+    else {
+      said = (job ? [job.name || job.fg || !job.machine ? job.code : '', machine || job.machine || job.assembly] : [code, machine]).filter(Boolean).join(' ').slice(0, 60);
+      target.value = said; target.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    toast('Scanned ' + said);
     target.focus({ preventScroll: true });
   }
 
@@ -785,10 +789,15 @@
   var lines = function (t) { return t.split('\n').map(function (x) { return x.trim(); }).filter(Boolean); };
   var FORM = {
     handover: function (v, b) { submitHandover(b); },
-    work: function (v, b) { send(b, 'work', v, function () { toast('Work update saved'); }); },
+    work: function (v, b) {
+      // The store asks for a number in the project column here, so a machine on its own stays in it.
+      v.project = v.project.trim(); if (v.machine === v.project) v.machine = '';
+      if (v.status !== 'Absent' && v.status !== 'Weekly off' && !v.project) { toast('Scan or enter the machine or job number.', true); $('#f-project').focus(); return; }
+      send(b, 'work', v, function () { toast('Work update saved'); });
+    },
     issue: function (v, b) {
       var o = S.iss, edit = o.mode === 'edit'; if (!v.project.trim()) { toast('Scan or enter the machine or job number.', true); $('#f-project').focus(); return; }
-      var row = lookup(v.project); if (v.project.trim() === v.machine.trim() || (row && row.machine && !row.name && !row.fg)) { v.machine = v.machine.trim() || v.project; v.project = ''; }
+      splitJob(v);
       if (edit) v.id = o.seed.id; else { v.files = sendFiles(); v.source = o.seed && o.seed.source || ''; }
       send(b, 'issue', v, function (r) { o.files = []; o.seed = null; o.q = ''; o.mode = r.id; o.log = null; toast(edit ? 'Changes saved' : 'Raised as #' + r.no); }, v.files && v.files.length ? 'Uploading proof…' : '').then(function () { if (!o.seed && findIn(S.data.issues, o.mode)) { scrollTo(0, 0); loadLog(); } });
     },
@@ -796,7 +805,7 @@
     'issue-escalate': function (v, b) { v.id = S.iss.mode; send(b, 'issue-escalate', v, function (r) { S.iss.log = null; closeDialog(); toast(r.emailed ? 'Escalated. ' + plural(r.emailed, 'email') + ' sent.' : 'Escalated. It now shows on their front page.'); }).then(function () { if (!S.iss.log && S.iss.mode) loadLog(); }); },
     projects: function (v, b) { var rows = parseProjects(v.paste); if (!rows.length) return toast('Paste at least one row first.', true); send(b, 'projects', { rows: rows }, function (r) { toast(r.added + ' added, ' + r.updated + ' updated'); }); },
     job: function (v, b, form) { v.id = form.dataset.id; send(b, 'projects', { rows: [v] }, function () { closeDialog(); toast('Saved'); }); },
-    plan: function (v, b, form) { v.id = form.dataset.id; v.memberIds = $$('[data-who]:checked', form).map(function (c) { return c.dataset.who; }); send(b, 'plan', v, function (r) { closeDialog(); toast(r.onLeave.length ? 'Saved. On leave during this work: ' + r.onLeave.join(', ') : v.id ? 'Changes saved' : 'Work added for ' + plural(r.count, 'person').replace('persons', 'people'), r.onLeave.length > 0); }); },
+    plan: function (v, b, form) { splitJob(v); v.id = form.dataset.id; v.memberIds = $$('[data-who]:checked', form).map(function (c) { return c.dataset.who; }); send(b, 'plan', v, function (r) { closeDialog(); toast(r.onLeave.length ? 'Saved. On leave during this work: ' + r.onLeave.join(', ') : v.id ? 'Changes saved' : 'Work added for ' + plural(r.count, 'person').replace('persons', 'people'), r.onLeave.length > 0); }); },
     'plan-status': function (v, b, form) { v.id = form.dataset.id; send(b, 'plan-status', v, function () { closeDialog(); toast('Progress saved'); }); },
     leave: function (v, b, form) { send(b, 'leave', v, function () { form.reset(); toast('Leave request sent'); }, 'Sending…'); },
     reject: function (v, b, form) { send(b, 'review', { id: form.dataset.id, decision: 'rejected', note: v.note }, function () { closeDialog(); toast('Checksheet sent back'); }); },
@@ -815,7 +824,7 @@
   document.addEventListener('change', function (e) {
     var t = e.target; if (t.dataset.change) return CHANGE[t.dataset.change](t.value, t);
     if (t.dataset.proof != null) { addProof(t.files); return; }
-    if (t.id === 'f-project' && t.closest('[data-form=issue]')) { issueJob(t.value.trim(), ''); return; }
+    if (t.id === 'f-project') { ($('#job-more') ? issueJob : setJob)(t.value.trim(), ''); return; }
     if (t.dataset.green) return setGreen(t.dataset.green, t.value);
     if (t.id === 'logo-file') { if (t.files[0]) prepareLogo(t.files[0]); t.value = ''; return; }
     if (t.dataset.photoFor) { if (t.files[0]) preparePhoto(t.files[0], t.dataset.photoFor); return; }

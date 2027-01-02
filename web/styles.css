@@ -162,3 +162,4 @@ fieldset{border:0;padding:0;margin:0}legend{font-weight:600;padding:0}.pick{max-
 .jobs{width:100%;border-collapse:collapse;text-align:left}.jobs th,.jobs td{padding:6px 14px 6px 0;border-bottom:1px solid var(--line);vertical-align:middle}.jobs th{font-size:14px;color:var(--dim);font-weight:500;white-space:nowrap}.jobs .link-btn{white-space:nowrap;font-weight:600}.panel-head input[type=search]{max-width:240px}
 @media(max-width:860px){.issue-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}.tabs>*{font-size:12px}}
 @media(max-width:480px){.issues button{flex-wrap:wrap}.issues .grow{flex:1 1 200px}.issue-state{display:flex;flex-wrap:wrap;gap:4px 14px;width:100%;padding-left:50px}.people .issue-state .chip{max-width:none}}
+.job-box{margin-bottom:18px}.job-box .field{margin-bottom:0}#job-line:not(:empty){display:block;margin-top:5px}

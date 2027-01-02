@@ -1,4 +1,4 @@
-var CACHE = '5s-769188919';
+var CACHE = '5s-1525503127';
 var SHELL = ['./', 'index.html', 'styles.css', 'config.js', 'core.js', 'art.js', 'scan.js', 'vendor/zxing.min.js', 'demo.js', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png'];
 self.addEventListener('install', function (e) { e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(SHELL); }).then(function () { return self.skipWaiting(); })); });
 self.addEventListener('activate', function (e) {
