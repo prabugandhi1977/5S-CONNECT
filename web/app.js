@@ -329,13 +329,11 @@
   }
   function one(a) { return a.length === 1 ? a[0] : null; }
   function setField(name, v) { var el = $('#f-' + name); if (el && v) { el.value = el.maxLength > 0 ? v.slice(0, el.maxLength) : v; el.dispatchEvent(new Event('input', { bubbles: true })); } return !!el; }
-  // Fills every field on the open form that this row of the project list knows.
+  // Fills the project and machine boxes of the work, plan and handover forms.
   function fillJob(r, machine) {
     if (!$('#f-project')) { var v = [r.name || r.fg || !r.machine ? r.code : '', machine || r.machine || r.assembly].filter(Boolean).join(' ').slice(0, 60); setField('machine', v); return v; }
-    if ($('#f-assembly') && machine === r.assembly) machine = '';
     if (r.name || r.fg || !r.machine) setField('project', r.code);
-    setField('machine', machine || r.machine || ($('#f-assembly') ? '' : r.assembly));
-    ['fg', 'year', 'assembly'].forEach(function (k) { setField(k, r[k]); }); setField('projectName', r.name);
+    setField('machine', machine || r.machine || r.assembly);
     return [r.code, r.name, r.assembly, r.machine].filter(Boolean).filter(function (x, i, a) { return a.indexOf(x) === i; }).join(', ');
   }
 
@@ -393,12 +391,27 @@
     }, Promise.resolve()).catch(problem).then(function () { if ($('#proof')) $('#proof').innerHTML = proofList(); });
   }
   function sendFiles() { return S.iss.files.map(function (f) { return { name: f.name, data: f.data }; }); }
+  // The project list first, then what this person used lately.
+  function recentJobs() {
+    var d = S.data, seen = {}; return '<datalist id="dl-job">' + (d.projects || []).slice(0, 500).map(function (r) { seen[r.code] = 1; return '<option value="' + esc(r.code) + '">' + esc([r.name, r.assembly, r.machine].filter(Boolean).join(', ')) + '</option>'; }).join('') +
+      d.myHandovers.map(function (h) { return h.machine; }).filter(function (x) { return x && !seen[x] && (seen[x] = 1); }).slice(0, 8).map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist>';
+  }
+  // One box on the issue form: a code from the project list fills in the details below, any other number stays as typed.
+  function issueJob(code, machine, row) {
+    var more = $('#job-more'), set = function (k, v) { $('#f-' + k).value = v || ''; }; row = row || lookup(code) || lookup(machine);
+    if (row || more.dataset.filled) ['fg', 'year', 'assembly'].forEach(function (k) { set(k, row && row[k]); });
+    if (row || more.dataset.filled) { set('projectName', row && row.name); set('machine', row && row.machine); }
+    if (machine && code && !(row && machine === row.assembly)) set('machine', machine);
+    set('project', (row ? row.code : code || machine).slice(0, 60)); more.dataset.filled = row ? '1' : '';
+    if (row || (code && machine)) more.open = true;
+    return [$('#f-project').value, row ? row.name || row.assembly : machine].filter(function (x, i, a) { return x && a.indexOf(x) === i; }).join(', ');
+  }
   function issueForm(i) {
     var d = S.data, edit = S.iss.mode === 'edit', v = Object.assign({ kind: 'Issue', priority: 'Normal', team: d.me.department, category: 'Other' }, i), teams = (d.settings.departments || []).concat(known('team')).filter(function (x, n, a) { return a.indexOf(x) === n; });
-    var extra = v.fg || v.projectName || v.year || v.assembly;
-    return head(edit ? 'Change #' + v.no : 'Raise an issue', edit ? '' : 'Scan the project or machine first. It fills in the rest.') + '<form data-form="issue" class="issue-form"><section class="panel">' +
-      scanField('Project', 'the project', input('project', v.project, 'maxlength="60" autocomplete="off" list="dl-projects" placeholder="ID, FG code or project number"'), 'project') + scanField('Machine', 'the machine', input('machine', v.machine, 'maxlength="60" autocomplete="off"'), 'machine') +
-      '<details id="job-more"' + (extra ? ' open' : '') + '><summary>FG code, project name, year and assembly</summary><div class="two">' + field('FG code', input('fg', v.fg, 'maxlength="60"')) + field('Project name', input('projectName', v.projectName, 'maxlength="120"')) + field('Project year', input('year', v.year, 'maxlength="20"')) + field('Assembly', input('assembly', v.assembly, 'maxlength="120"')) + '</div></details></section>' +
+    var extra = (v.project && v.machine) || v.fg || v.projectName || v.year || v.assembly;
+    return head(edit ? 'Change #' + v.no : 'Raise an issue', edit ? '' : 'Scan the machine or job first. It fills in the rest.') + '<form data-form="issue" class="issue-form"><section class="panel">' +
+      scanField('Machine or job number', 'the machine or job', input('project', v.project || v.machine, 'maxlength="60" autocomplete="off" list="dl-job" placeholder="For example ETO-2451"'), 'project') + recentJobs() +
+      '<details id="job-more"' + (extra ? ' open' : '') + '><summary>Machine, FG code, project name, year and assembly</summary><div class="two">' + field('Machine', input('machine', v.machine, 'maxlength="60" autocomplete="off"')) + field('FG code', input('fg', v.fg, 'maxlength="60"')) + field('Project name', input('projectName', v.projectName, 'maxlength="120"')) + field('Project year', input('year', v.year, 'maxlength="20"')) + field('Assembly', input('assembly', v.assembly, 'maxlength="120"')) + '</div></details></section>' +
       '<section class="panel"><div class="field"><span>What is it?</span>' + radios('kind', F.ISSUE_KINDS, v.kind) + '</div>' + field('What is the problem or pending work?', input('title', v.title, 'required maxlength="140" autocomplete="off" placeholder="For example: Base frame bracket missing"')) + field('Details', area('detail', v.detail, 'maxlength="2000"')) +
       '<div class="two">' + field('Type', select('category', F.ISSUE_TYPES, v.category)) + field('Target date', input('due', v.due, 'type="date"' + (edit ? '' : ' min="' + d.today + '"'))) + field('Team', input('team', v.team, 'required maxlength="60" list="dl-teams"')) +
       (lead() ? field('Responsible person', '<select id="f-ownerId" name="ownerId">' + opts(d.team.map(function (t) { return [t.member.id, t.member.name]; }), v.ownerId, 'Not assigned yet') + '</select>') : '') + field('Task grouping', input('grouping', v.grouping, 'maxlength="80" list="dl-gr"')) + field('Task group', input('taskGroup', v.taskGroup, 'maxlength="80" list="dl-tg"')) + '</div><div class="field"><span>Priority</span>' + radios('priority', F.PRIORITIES, v.priority) + '</div>' + (edit ? '' : proof()) +
@@ -631,9 +644,11 @@
   function fillScan(name, text) {
     var target = $('#f-' + name); if (!target) return;
     var c = Scan.parse(text), job = lookup(c.plain || c.project) || lookup(c.machine), project = $('#f-project'), put = function (el, v) { el.value = v.slice(0, 60); el.dispatchEvent(new Event('input', { bubbles: true })); };
-    if (job && (project || name === 'machine')) {
-      var said = fillJob(job, c.machine);
-      if ($('#job-more')) $('#job-more').open = true; toast('Scanned ' + said);
+    if ($('#job-more')) {
+      if (c.plain != null && (!c.plain || c.plain.length > 60)) return toast('This code holds a link or long text, not a machine or job number.', true);
+      toast('Scanned ' + issueJob(c.plain || c.project || '', c.machine || '', job));
+    } else if (job && (project || name === 'machine')) {
+      toast('Scanned ' + fillJob(job, c.machine));
     } else if (c.plain != null) {
       if (!c.plain || c.plain.length > 60) return toast('This code holds a link or long text, not a machine or job number.', true);
       put(target, c.plain); toast('Scanned ' + c.plain);
@@ -772,7 +787,8 @@
     handover: function (v, b) { submitHandover(b); },
     work: function (v, b) { send(b, 'work', v, function () { toast('Work update saved'); }); },
     issue: function (v, b) {
-      var o = S.iss, edit = o.mode === 'edit'; if (!v.project.trim() && !v.machine.trim()) { toast('Scan or enter the project or the machine.', true); $('#f-project').focus(); return; }
+      var o = S.iss, edit = o.mode === 'edit'; if (!v.project.trim()) { toast('Scan or enter the machine or job number.', true); $('#f-project').focus(); return; }
+      var row = lookup(v.project); if (v.project.trim() === v.machine.trim() || (row && row.machine && !row.name && !row.fg)) { v.machine = v.machine.trim() || v.project; v.project = ''; }
       if (edit) v.id = o.seed.id; else { v.files = sendFiles(); v.source = o.seed && o.seed.source || ''; }
       send(b, 'issue', v, function (r) { o.files = []; o.seed = null; o.q = ''; o.mode = r.id; o.log = null; toast(edit ? 'Changes saved' : 'Raised as #' + r.no); }, v.files && v.files.length ? 'Uploading proof…' : '').then(function () { if (!o.seed && findIn(S.data.issues, o.mode)) { scrollTo(0, 0); loadLog(); } });
     },
@@ -799,7 +815,7 @@
   document.addEventListener('change', function (e) {
     var t = e.target; if (t.dataset.change) return CHANGE[t.dataset.change](t.value, t);
     if (t.dataset.proof != null) { addProof(t.files); return; }
-    if (t.id === 'f-project' && t.closest('[data-form=issue]')) { var j = lookup(t.value); if (j) { fillJob(j); $('#job-more').open = true; } return; }
+    if (t.id === 'f-project' && t.closest('[data-form=issue]')) { issueJob(t.value.trim(), ''); return; }
     if (t.dataset.green) return setGreen(t.dataset.green, t.value);
     if (t.id === 'logo-file') { if (t.files[0]) prepareLogo(t.files[0]); t.value = ''; return; }
     if (t.dataset.photoFor) { if (t.files[0]) preparePhoto(t.files[0], t.dataset.photoFor); return; }
