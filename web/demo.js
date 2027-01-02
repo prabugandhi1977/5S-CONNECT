@@ -36,7 +36,7 @@ var Demo = (function () {
     var app = FiveS.createApp({
       now: function () { return clock || Date.now(); }, uuid: function () { return 'd' + (++n); }, lock: function (f) { return f(); }, mail: function () {},
       rows: function (t) { return tables[t] || (tables[t] = []); },
-      append: function (t, r) { (tables[t] = tables[t] || []).push(r); }, write: function (t, i, r) { tables[t][i] = r; },
+      append: function (t, r) { (tables[t] = tables[t] || []).push(r); }, write: function (t, i, r) { tables[t][i] = r; }, replace: function (t, r) { tables[t] = r; },
       files: {
         store: {}, save: function (name, b64) { var k = 'p' + (++n); this.store[k] = b64; return k; }, remove: function () {},
         get: function (k) { var v = this.store[k]; return v.slice(0, 9) === '/9j/demo/' ? picture(v.split('/')[3], Number(v.split('/')[4])) : v; }
@@ -76,7 +76,7 @@ var Demo = (function () {
       var t = times[p[4]][1], late = rnd(s + .3) > .93; at(d, t); clock += (late ? 1 : -1) * (4 + Math.floor(rnd(s + .5) * 35)) * 60000;
       if (clock > real) { clock = real - (i + 2) * 180000; if (FiveS.istDate(clock) !== d) return; }
       var bad = rnd(s + .7) > .86 ? NOTES[Math.floor(rnd(s + .9) * NOTES.length)] : null, job = JOBS[(i + back) % 4];
-      var h = app.handle(who(i), 'handover', { station: p[3], machine: job[0], checks: checks, confirm: true, abnormality: bad ? bad[0] : '', remarks: bad ? bad[1] : '', poster: '/9j/demo/poster/' + s, workstation: '/9j/demo/area/' + s });
+      var h = app.handle(who(i), 'handover', { station: p[3], machine: job[0], checks: checks, confirm: true, green: { power: rnd(s + .11) > .05 ? 'yes' : 'no', air: p[2] === 'Quality' ? 'na' : rnd(s + .12) > .13 ? 'yes' : 'no', leak: bad && bad[0] === 'Oil or coolant leak' ? 'no' : 'yes', waste: rnd(s + .13) > .2 ? 'yes' : 'no' }, abnormality: bad ? bad[0] : '', remarks: bad ? bad[1] : '', poster: '/9j/demo/poster/' + s, workstation: '/9j/demo/area/' + s });
       app.handle(who(i), 'work', { status: i === 8 && back % 9 === 0 ? 'Customer site' : 'On duty', project: job[0], machine: job[1], planned: ['Align fixture and check run-out', 'Wire and label the panel', 'Fit guards and pneumatics', 'Inspect mating parts'][(i + back) % 4], completed: 'Completed to plan, torque marked', progress: 40 + Math.floor(rnd(s + .2) * 13) * 5, blockers: rnd(s + .4) > .8 ? 'Waiting for bracket from machining' : '', next: 'Continue with trial run' });
       if (back > 0 && i !== 1) { clock += 1800000; var rej = (back === 1 && i === 0) || rnd(s + .6) > .97; app.handle(who(1), 'review', { id: h.id, decision: rej ? 'rejected' : 'approved', note: rej ? 'Poster date is not readable. Take the photo again.' : '' }); }
       else if (back > 0) { clock += 1800000; admin('review', { id: h.id, decision: 'approved' }); }
@@ -87,6 +87,16 @@ var Demo = (function () {
       app.handle(who(1), 'plan', { memberIds: x[0].map(function (i) { return ids[i]; }), start: FiveS.addDays(mon, x[1]), end: FiveS.addDays(mon, x[2]), task: x[3], project: JOBS[x[4]][0], machine: JOBS[x[4]][1], priority: x[5] });
       if (x[6]) app.handle(who(1), 'data').teamPlans.filter(function (p) { return p.task === x[3]; }).forEach(function (p) { app.handle(who(1), 'plan-status', { id: p.id, status: x[6], progress: x[7], note: x[8] || '' }); });
     });
+    var later = function (n) { return FiveS.addDays(today, n); }, jobs = JOBS.map(function (j, i) { return { code: j[0], fg: 'FG-10' + (i + 1), name: ['Bearing line 3', 'Press shop transfer', 'Valve test cell', 'Hub assembly'][i], year: today.slice(0, 4), assembly: j[1], machine: '' }; }).concat(['CNC-01', 'CNC-02', 'CNC-03'].map(function (m) { return { code: m, machine: m, assembly: 'Turning centre' }; }));
+    admin('projects', { rows: jobs });
+    var raise = function (i, ago, o) { clock = Math.min(real - 600000, Date.parse(later(-ago) + 'T11:20:00+05:30')); var r = app.handle(who(i), 'issue', Object.assign({ kind: 'Issue', priority: 'Normal', detail: '', team: PEOPLE[i][2] }, o)); clock += 300000; return r.id; }, job = function (n) { var j = jobs[n]; return { project: j.code, fg: j.fg, projectName: j.name, year: j.year, assembly: j.assembly }; };
+    var a = raise(0, 6, Object.assign({ title: 'Base frame bracket missing', detail: 'Two brackets short in the kit. Guard fitting cannot start.', category: 'Material shortage', priority: 'High', due: later(-2), grouping: 'Mechanical', taskGroup: 'Guarding', files: [{ name: 'kit-tray.jpg', data: '/9j/demo/area/7' }] }, job(0)));
+    app.handle(who(1), 'issue', Object.assign({}, app.handle(who(1), 'data').issues.filter(function (x) { return x.id === a; })[0], { ownerId: ids[3] })); app.handle(who(0), 'issue-escalate', { id: a, note: 'Supplier has not confirmed a date. Trial run is at risk.' });
+    var b = raise(5, 3, Object.assign({ kind: 'Pending work', title: 'Panel wiring waits for 24 V supply', category: 'Supplier', due: later(2), grouping: 'Electrical', taskGroup: 'Panel' }, job(2))); app.handle(who(5), 'issue-update', { id: b, status: 'waiting', note: 'Supplier promised delivery this week.' });
+    raise(3, 1, { title: 'Coolant drip at spindle', category: 'Machine fault', machine: 'CNC-01', due: later(1) }); var c = raise(7, 8, Object.assign({ title: 'Bore 0.04 mm oversize on hub plate', category: 'Quality', priority: 'High', due: later(-1) }, job(3))); app.handle(who(1), 'issue-escalate', { id: c, note: 'Needs a decision: rework or replace.' });
+    var e = raise(0, 9, Object.assign({ title: 'Drawing revision does not match part', category: 'Drawing or design' }, job(1))); app.handle(who(1), 'issue-update', { id: e, status: 'resolved', note: 'Revision C released and printed.' });
+    clock = real - 5400000;
+    app.requestAccess({ sub: 'visitor', email: 'lakshmi.v@example.com' }, { name: 'Lakshmi V', department: 'Assembly', station: 'ASM-02', note: 'Joined the assembly team this week.' });
     clock = 0;
     return function (role) {
       var id = who(role === 'admin' ? 2 : role === 'supervisor' ? 1 : 0);

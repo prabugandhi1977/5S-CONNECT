@@ -38,11 +38,14 @@ function setup() {
   if (GOOGLE_CLIENT_ID.indexOf('PASTE') === 0) Logger.log('Still to do: put your client ID in GOOGLE_CLIENT_ID.');
 }
 
-// Finds a tab, or adds it. Tabs introduced by a later version appear on their first save.
+// Finds a tab, or adds it. Used when saving. Tabs introduced by a later version appear on their first save.
 function tab_(book, name) {
-  var sheet = book.getSheetByName(name);
-  if (sheet) return sheet;
-  var cols = Object.keys(FiveS.SCHEMA[name]);
+  var sheet = book.getSheetByName(name), cols = Object.keys(FiveS.SCHEMA[name]);
+  if (sheet) {
+    // Columns introduced by a later version get their heading on the next save.
+    if (sheet.getLastColumn() < cols.length) sheet.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight('bold');
+    return sheet;
+  }
   sheet = book.insertSheet(name);
   sheet.getRange(1, 1, sheet.getMaxRows(), cols.length).setNumberFormat('@');
   sheet.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight('bold');
@@ -61,9 +64,14 @@ function doPost(e) {
     var req = JSON.parse(e.postData.contents), app = googleApp_();
     if (req.action === 'login') {
       var who = verifyGoogle_(String(req.idToken || ''));
-      app.login(who);
-      return json_({ ok: true, result: { token: sign_({ sub: who.sub, exp: Date.now() + SESSION_DAYS * 86400000 }) } });
+      // People outside the team get a short session too: it only lets them ask for access.
+      var st = app.status(who), days = st.state === 'member' ? SESSION_DAYS : 7;
+      st.token = sign_({ sub: who.sub, email: who.email, exp: Date.now() + days * 86400000 });
+      st.name = who.name;
+      return json_({ ok: true, result: st });
     }
+    if (req.action === 'status') return json_({ ok: true, result: app.status(readSession_(String(req.token || ''))) });
+    if (req.action === 'request-access') return json_({ ok: true, result: app.requestAccess(readSession_(String(req.token || '')), req.payload) });
     return json_({ ok: true, result: app.handle(readSession_(String(req.token || '')), String(req.action || ''), req.payload) });
   } catch (err) {
     if (err && err.isAppError) return json_({ ok: false, code: err.code, message: err.message });
@@ -93,7 +101,7 @@ function readSession_(token) {
   if (!expected || diff) throw signedOut_('Sign in to continue.');
   var s = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(parts[0])).getDataAsString());
   if (!(s.exp > Date.now())) throw signedOut_('Your session has ended. Sign in again.');
-  return { sub: s.sub };
+  return { sub: s.sub, email: s.email || '' };
 }
 
 function googleApp_() {
@@ -126,6 +134,13 @@ function googleApp_() {
     },
     append: function (name, row) { put(name, tab_(book, name).getLastRow() + 1, row); },
     write: function (name, i, row) { put(name, i + 2, row); },
+    // Writes a whole tab in one go: a long pasted list would be too slow row by row.
+    replace: function (name, rows) {
+      var sheet = tab_(book, name), had = sheet.getLastRow() - 1, cols = Object.keys(FiveS.SCHEMA[name]).length;
+      if (rows.length + 1 > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(), rows.length + 1 - sheet.getMaxRows());
+      if (rows.length) sheet.getRange(2, 1, rows.length, cols).setNumberFormat('@').setValues(rows);
+      if (had > rows.length) sheet.getRange(rows.length + 2, 1, had - rows.length, cols).clearContent();
+    },
     lock: function (fn) {
       var lock = LockService.getScriptLock();
       if (!lock.tryLock(30000)) throw { isAppError: true, code: 'BUSY', message: 'Many people are saving right now. Try again in a few seconds.' };
@@ -133,8 +148,8 @@ function googleApp_() {
     },
     mail: function (to, subject, body) { MailApp.sendEmail({ to: to, subject: subject, body: body, name: '5S Connect' }); },
     files: {
-      save: function (name, b64, date) {
-        return monthFolder(date).createFile(Utilities.newBlob(Utilities.base64Decode(b64), 'image/jpeg', name.replace(/[\/\\:*?"<>|]/g, '-'))).getId();
+      save: function (name, b64, date, type) {
+        return monthFolder(date).createFile(Utilities.newBlob(Utilities.base64Decode(b64), type || 'image/jpeg', name.replace(/[\/\\:*?"<>|]/g, '-'))).getId();
       },
       get: function (key) { return Utilities.base64Encode(DriveApp.getFileById(key).getBlob().getBytes()); },
       remove: function (key) { DriveApp.getFileById(key).setTrashed(true); }

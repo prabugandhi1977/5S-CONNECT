@@ -44,7 +44,8 @@ Manage it at https://app.netlify.com/projects/five-s-connect-team
 
 1. **Plant setup**: departments, workstations, working week, holidays, email reminders.
 2. **Team access > Grant access**: your own station first (edit your profile), then each person's Google address, role, workstation, shift, reminder and deadline.
-3. On each phone: open the link, sign in, then **Add to Home screen**.
+3. People can also ask for access themselves: they sign in, send a request, and you decide it in **Team access**. Switch this off in **Plant setup** if you do not want it.
+4. On each phone: open the link, sign in, then **Add to Home screen**.
 
 Start with one supervisor and three to five operators for a week, and compare the reports with the paper checksheets.
 
@@ -52,7 +53,7 @@ Start with one supervisor and three to five operators for a week, and compare th
 
 Drive folder **5S Connect**:
 
-- **5S Connect data**: a Google Sheet with one tab each for members, invitations, handovers, work plans, work updates, leave, settings and the audit log.
+- **5S Connect data**: a Google Sheet with one tab each for members, invitations, access requests, handovers, work plans, work updates, leave, settings and the audit log.
 - **Photos 2027-01** and so on: the poster and workstation photos, one folder per month.
 
 Keep the folder private: anyone you share it with sees everything, regardless of their role in the app. You can read, filter and copy the Sheet freely. Do not rename its tabs, change its columns or sort it while people are using the app.
